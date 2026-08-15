@@ -13,7 +13,7 @@
     "react-dom": "^18.2.0",
     "@react-three/fiber": "^8.14.0",
     "@react-three/drei": "^9.86.0",
-    "three": "^r156"
+    "three": "^0.156.1"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",
