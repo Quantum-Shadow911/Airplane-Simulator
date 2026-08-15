@@ -378,6 +378,7 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
     stateRef.current = {
       x: 0,
       y: 3.2,
+      prevY: 3.2,
       z: 28,
       speed: 0,
       yaw: 0,
@@ -401,10 +402,11 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
     const s = stateRef.current;
     const input = keys.current;
 
-    const throttleInput = (input.w || input.arrowup ? 1 : 0) - (input.s || input.arrowdown ? 1 : 0);
-    const yawInput = (input.d || input.arrowright ? 1 : 0) - (input.a || input.arrowleft ? 1 : 0);
-    const climbInput = (input.r ? 1 : 0) - (input.f ? 1 : 0);
-    const landingInput = input.l ? 1 : 0;
+    // More responsive input detection
+    const throttleInput = (input.w || input.W || input.arrowup ? 1 : 0) - (input.s || input.S || input.arrowdown ? 1 : 0);
+    const yawInput = (input.d || input.D || input.arrowright ? 1 : 0) - (input.a || input.A || input.arrowleft ? 1 : 0);
+    const climbInput = (input.r || input.R ? 1 : 0) - (input.f || input.F ? 1 : 0);
+    const landingInput = input.l || input.L ? 1 : 0;
 
     // Fuel consumption
     s.fuel = Math.max(0, s.fuel - (s.speed * 0.008 * delta));
@@ -417,7 +419,8 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
     }
 
     if (s.phase === "ground") {
-      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 0.12, 0, plane.maxSpeed);
+      // Ground acceleration - 0.8 seconds to max speed
+      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 0.8, 0, plane.maxSpeed);
       s.y = 3.2;
       s.pitch = clamp(s.pitch + climbInput * plane.climbRate * delta * 0.8, -0.6, 0.8);
 
@@ -427,8 +430,9 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
         s.engineHealth = 100;
       }
     } else {
-      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 0.18, 40, plane.maxSpeed);
-      s.pitch += climbInput * plane.climbRate * delta * 0.9;
+      // In-air acceleration - faster response
+      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 1.2, 40, plane.maxSpeed);
+      s.pitch += climbInput * plane.climbRate * delta * 1.4;
       s.pitch = clamp(s.pitch, -1.25, 1.25);
 
       // Stall detection - too slow or too steep angle
@@ -440,14 +444,15 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
       }
     }
 
-    s.yaw += yawInput * plane.turnRate * delta * 0.9;
-    s.roll = THREE.MathUtils.lerp(s.roll, yawInput * 1.1, 0.14);
+    s.yaw += yawInput * plane.turnRate * delta * 1.2;
+    s.roll = THREE.MathUtils.lerp(s.roll, yawInput * 1.2, 0.18);
 
     const forwardX = Math.sin(s.yaw);
     const forwardZ = Math.cos(s.yaw);
 
-    s.x += forwardX * s.speed * delta * 0.16;
-    s.z -= forwardZ * s.speed * delta * 0.16;
+    // Increased movement multiplier for better responsiveness
+    s.x += forwardX * s.speed * delta * 0.35;
+    s.z -= forwardZ * s.speed * delta * 0.35;
 
     if (s.phase === "takeoff") {
       s.y += 18 * delta;
@@ -521,6 +526,9 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
     planeRef.current.position.set(s.x, s.y, s.z);
     planeRef.current.rotation.set(s.pitch, s.yaw, s.roll);
 
+    // Update previous Y for VSI calculation
+    s.prevY = s.y;
+
     const chase = new THREE.Vector3(s.x - Math.sin(s.yaw) * 18, s.y + 8, s.z + 24);
     camera.position.lerp(chase, 0.08);
     camera.lookAt(s.x, s.y + 2, s.z - 20);
@@ -533,67 +541,222 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
   );
 }
 
-function FlightInstruments({ flightState, plane }) {
+function CockpitView({ flightState, plane }) {
   const speedKnots = Math.round(flightState.speed);
-  const altitudeFt = Math.round(flightState.y * 10.7639); // meters to feet
-  const headingDeg = Math.round((flightState.yaw * 180) / Math.PI) % 360;
-  const speedWarning = speedKnots > plane.maxSpeed * 0.95;
-  const fuelPercent = Math.round(flightState.fuel);
-  const lowFuel = flightState.fuel < 20;
+  const altitudeFt = Math.round(flightState.y * 10.7639);
+  const headingDeg = (Math.round((flightState.yaw * 180) / Math.PI) + 360) % 360;
+  const pitchDeg = Math.round(flightState.pitch * 57.2958);
+  const rollDeg = Math.round(flightState.roll * 57.2958);
+  const vsi = Math.round((flightState.y - (flightState.prevY || flightState.y)) / (0.016) * 196.85); // feet per minute
   
   return (
-    <div style={{ position: "absolute", top: 20, left: 20, background: "rgba(10,18,26,0.72)", border: "1px solid rgba(255,255,255,0.18)", borderRadius: 18, color: "#fff", padding: "18px 20px", width: 380, boxShadow: "0 20px 40px rgba(0,0,0,0.22)", fontFamily: "monospace" }}>
-      <div style={{ fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#a7d8ff", marginBottom: 12 }}>Flight instrument panel</div>
-      <div style={{ fontSize: 24, fontWeight: 800, marginBottom: 4 }}>{plane.name}</div>
-      <div style={{ fontSize: 14, color: "#dbe9ff", marginBottom: 16, opacity: 0.9 }}>{plane.type}</div>
+    <div style={{
+      position: "fixed",
+      inset: 0,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      background: "linear-gradient(to bottom, #87ceeb 0%, #e3f2fd 100%)",
+      perspective: "1200px",
+      fontFamily: "Arial, sans-serif",
+      zIndex: 100
+    }}>
+      {/* Cockpit Frame */}
+      <div style={{
+        width: "95vw",
+        height: "95vh",
+        background: "linear-gradient(to bottom, #1a1a1a 0%, #2d2d2d 50%, #1a1a1a 100%)",
+        border: "12px solid #0a0a0a",
+        borderRadius: "8px",
+        padding: "20px",
+        boxShadow: "0 0 60px rgba(0,0,0,0.8), inset 0 0 30px rgba(0,0,0,0.5)",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden"
+      }}>
+        {/* Header - Airline and Aircraft Info */}
+        <div style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          padding: "12px 20px",
+          borderBottom: "2px solid #444",
+          marginBottom: "10px",
+          color: "#fff"
+        }}>
+          <div>
+            <div style={{ fontSize: 20, fontWeight: 800 }}>FLIGHT DECK</div>
+            <div style={{ fontSize: 14, opacity: 0.8 }}>{plane.name}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 14, color: "#ffcc00", fontWeight: 700 }}>AIRBORNE</div>
+          </div>
+        </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14, marginBottom: 14 }}>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase", marginBottom: 4 }}>Airspeed</div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: speedWarning ? "#ff6b6b" : "#fff" }}>{speedKnots.toString().padStart(3, '0')} knots</div>
+        {/* Main instrument panel */}
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: "20px",
+          flex: 1,
+          padding: "20px"
+        }}>
+          {/* Airspeed Indicator - Left */}
+          <div style={{
+            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
+            border: "4px solid #666",
+            borderRadius: "50%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
+            position: "relative"
+          }}>
+            <div style={{
+              fontSize: 28,
+              fontWeight: 800,
+              color: speedKnots > plane.maxSpeed * 0.95 ? "#ff4444" : "#4ade80",
+              marginBottom: "8px",
+              textShadow: "0 0 10px rgba(0,0,0,0.8)"
+            }}>
+              {speedKnots.toString().padStart(3, "0")}
+            </div>
+            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>KNOTS</div>
+            
+            {/* Speed tape visualization */}
+            <div style={{
+              width: "80%",
+              height: "3px",
+              background: "#333",
+              borderRadius: "2px",
+              margin: "10px 0",
+              overflow: "hidden",
+              position: "relative"
+            }}>
+              <div style={{
+                height: "100%",
+                background: "linear-gradient(to right, #ff4444, #ffaa00, #4ade80)",
+                width: `${Math.min(100, (speedKnots / plane.maxSpeed) * 100)}%`,
+                transition: "width 0.1s"
+              }} />
+            </div>
+            <div style={{ fontSize: 10, color: "#888", marginTop: "6px" }}>Max: {plane.maxSpeed} kt</div>
+          </div>
+
+          {/* Altitude Indicator - Center */}
+          <div style={{
+            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
+            border: "4px solid #666",
+            borderRadius: "50%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
+            position: "relative"
+          }}>
+            <div style={{
+              fontSize: 28,
+              fontWeight: 800,
+              color: flightState.phase === "ground" ? "#60a5fa" : "#4ade80",
+              marginBottom: "8px",
+              textShadow: "0 0 10px rgba(0,0,0,0.8)"
+            }}>
+              {altitudeFt.toString().padStart(5, "0")}
+            </div>
+            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>FEET</div>
+            <div style={{ fontSize: 11, color: "#888", marginTop: "10px" }}>
+              VSI: {vsi.toString().padStart(5, "0")} fpm
+            </div>
+          </div>
+
+          {/* Heading Indicator - Right */}
+          <div style={{
+            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
+            border: "4px solid #666",
+            borderRadius: "50%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
+            position: "relative"
+          }}>
+            <div style={{
+              fontSize: 28,
+              fontWeight: 800,
+              color: "#ffd700",
+              marginBottom: "8px",
+              textShadow: "0 0 10px rgba(0,0,0,0.8)"
+            }}>
+              {headingDeg.toString().padStart(3, "0")}°
+            </div>
+            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>HEADING</div>
+            <div style={{ fontSize: 11, color: "#888", marginTop: "10px" }}>
+              {headingDeg < 90 ? "NE" : headingDeg < 180 ? "SE" : headingDeg < 270 ? "SW" : "NW"}
+            </div>
+          </div>
         </div>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase", marginBottom: 4 }}>Altitude</div>
-          <div style={{ fontSize: 20, fontWeight: 700 }}>{altitudeFt.toString().padStart(5, '0')} ft</div>
+
+        {/* Secondary instruments - Bottom panel */}
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(6, 1fr)",
+          gap: "12px",
+          padding: "16px 20px",
+          borderTop: "2px solid #444",
+          background: "rgba(0,0,0,0.3)"
+        }}>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>PITCH</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{pitchDeg}°</div>
+          </div>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>ROLL</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{rollDeg}°</div>
+          </div>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>FUEL</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: flightState.fuel < 20 ? "#ff6b6b" : "#4ade80" }}>
+              {Math.round(flightState.fuel)}%
+            </div>
+          </div>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>PHASE</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#ffd700", textTransform: "uppercase" }}>
+              {flightState.phase.slice(0, 7)}
+            </div>
+          </div>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>SCORE</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#4ade80" }}>{flightState.score}</div>
+          </div>
+          <div style={{ color: "#aaa" }}>
+            <div style={{ fontSize: 10, opacity: 0.7 }}>LANDINGS</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{flightState.landings}</div>
+          </div>
         </div>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase", marginBottom: 4 }}>Heading</div>
-          <div style={{ fontSize: 20, fontWeight: 700 }}>{headingDeg.toString().padStart(3, '0')}°</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase", marginBottom: 4 }}>Fuel</div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: lowFuel ? "#ff9a6b" : "#fff" }}>{fuelPercent.toString().padStart(3, '0')}%</div>
-        </div>
+
+        {/* Warning panel */}
+        {(flightState.stalWarning || flightState.fuel < 20) && (
+          <div style={{
+            background: "linear-gradient(to right, rgba(255,68,68,0.2), rgba(255,170,68,0.2))",
+            border: "2px solid #ff6b6b",
+            borderRadius: "4px",
+            padding: "12px",
+            margin: "10px 20px 0",
+            color: "#ff9a9a",
+            fontSize: 14,
+            fontWeight: 700,
+            textTransform: "uppercase",
+            letterSpacing: "1px"
+          }}>
+            ⚠️ {flightState.stalWarning ? "STALL WARNING - " : ""}
+            {flightState.fuel < 20 ? "LOW FUEL" : ""}
+          </div>
+        )}
       </div>
-
-      <div style={{ height: "1px", background: "rgba(255,255,255,0.1)", marginBottom: 10 }} />
-      
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase" }}>Phase</div>
-          <div style={{ fontSize: 14, fontWeight: 700, textTransform: "capitalize" }}>{flightState.phase}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase" }}>Score</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#4ade80" }}>{flightState.score.toString().padStart(5, '0')}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 9, letterSpacing: "0.12em", opacity: 0.6, textTransform: "uppercase" }}>Landings</div>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>{flightState.landings}</div>
-        </div>
-      </div>
-
-      {flightState.stalWarning && (
-        <div style={{ marginTop: 10, padding: 8, background: "rgba(255, 107, 107, 0.15)", borderLeft: "3px solid #ff6b6b", fontSize: 12, color: "#ff9a9a" }}>
-          ⚠️ STALL WARNING
-        </div>
-      )}
-
-      {lowFuel && (
-        <div style={{ marginTop: 10, padding: 8, background: "rgba(255, 154, 107, 0.15)", borderLeft: "3px solid #ff9a6b", fontSize: 12, color: "#ffb88a" }}>
-          ⚠️ LOW FUEL
-        </div>
-      )}
     </div>
   );
 }
@@ -601,68 +764,128 @@ function FlightInstruments({ flightState, plane }) {
 function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, flightState }) {
   return (
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 20 }}>
-      {started && flightState ? <FlightInstruments flightState={flightState} plane={plane} /> : 
-      <div style={{ position: "absolute", top: 20, left: 20, background: "rgba(10,18,26,0.72)", border: "1px solid rgba(255,255,255,0.18)", borderRadius: 18, color: "#fff", padding: "18px 20px", width: 340, boxShadow: "0 20px 40px rgba(0,0,0,0.22)" }}>
-        <div style={{ fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#a7d8ff", marginBottom: 7 }}>Flight deck</div>
-        <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 6 }}>{plane.name}</div>
-        <div style={{ fontSize: 15, color: "#dbe9ff", marginBottom: 16 }}>{airline}</div>
+      {/* Show cockpit view when flying */}
+      {started && flightState && <CockpitView flightState={flightState} plane={plane} />}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Type</div>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>{plane.type}</div>
-          </div>
-          <div>
-            <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Status</div>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>{crashed ? "Down" : started ? "Airborne" : "Ready"}</div>
-          </div>
-          <div>
-            <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Engines</div>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>{plane.engines}</div>
+      {/* Pre-flight info panel */}
+      {!started && !crashed && (
+        <div style={{ position: "absolute", top: 20, left: 20, background: "rgba(10,18,26,0.72)", border: "1px solid rgba(255,255,255,0.18)", borderRadius: 18, color: "#fff", padding: "18px 20px", width: 340, boxShadow: "0 20px 40px rgba(0,0,0,0.22)" }}>
+          <div style={{ fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: "#a7d8ff", marginBottom: 7 }}>Flight deck</div>
+          <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 6 }}>{plane.name}</div>
+          <div style={{ fontSize: 15, color: "#dbe9ff", marginBottom: 16 }}>{airline}</div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Type</div>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>{plane.type}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Status</div>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>Ready</div>
+            </div>
+            <div>
+              <div style={{ fontSize: 10, letterSpacing: "0.12em", opacity: 0.7, textTransform: "uppercase" }}>Engines</div>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>{plane.engines}</div>
+            </div>
           </div>
         </div>
-      </div>
-      }
+      )}
 
-      {started && !crashed ? (
-        <div style={{ position: "absolute", right: 20, bottom: 18, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, pointerEvents: "auto" }}>
-          <div style={{ background: "rgba(8,12,20,0.58)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "12px 14px", color: "#dfeafe", fontSize: 12, lineHeight: 1.7, fontFamily: "monospace" }}>
-            <div><strong>FLIGHT CONTROLS:</strong></div>
-            <div>W / ↑ Throttle Up</div>
-            <div>S / ↓ Throttle Down</div>
+      {/* Control hints overlay */}
+      {started && !crashed && (
+        <div style={{ position: "absolute", bottom: 20, right: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 12, pointerEvents: "auto", zIndex: 101 }}>
+          <div style={{ background: "rgba(8,12,20,0.85)", border: "2px solid rgba(255,255,255,0.2)", borderRadius: 12, padding: "14px 16px", color: "#dfeafe", fontSize: 11, lineHeight: 1.8, fontFamily: "monospace", width: 200 }}>
+            <div style={{ fontWeight: 700, color: "#4ade80", marginBottom: 8 }}>FLIGHT CONTROLS:</div>
+            <div>W/↑ Throttle</div>
+            <div>S/↓ Reduce</div>
             <div>R Climb • F Descend</div>
-            <div>A / ← Turn Left</div>
-            <div>D / → Turn Right</div>
-            <div><strong style={{ color: "#4ade80" }}>L Land</strong></div>
+            <div>A/← • D/→ Turn</div>
+            <div style={{ fontWeight: 700, color: "#ffd700", marginTop: 6 }}>L LAND</div>
           </div>
-          <button onClick={() => { setStarted(false); }} style={{ border: "none", borderRadius: 999, padding: "12px 18px", fontSize: 15, fontWeight: 700, background: "#fff", color: "#0b1323", cursor: "pointer", boxShadow: "0 4px 12px rgba(0,0,0,0.3)", pointerEvents: "auto" }}>Return to Menu</button>
+          <button 
+            onClick={() => { setStarted(false); }} 
+            style={{ 
+              border: "none", 
+              borderRadius: 8, 
+              padding: "10px 16px", 
+              fontSize: 12, 
+              fontWeight: 700, 
+              background: "rgba(255,255,255,0.15)", 
+              color: "#fff", 
+              cursor: "pointer", 
+              border: "1px solid rgba(255,255,255,0.3)",
+              pointerEvents: "auto"
+            }}
+          >
+            ← MENU
+          </button>
         </div>
-      ) : null}
+      )}
 
-      {crashed && flightState ? (
-        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(8,12,18,0.52)", pointerEvents: "auto" }}>
-          <div style={{ width: 480, background: "rgba(14,22,32,0.94)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 24, padding: 30, color: "#fff", textAlign: "center", boxShadow: "0 24px 60px rgba(0,0,0,0.42)" }}>
-            <div style={{ fontSize: 12, letterSpacing: "0.2em", textTransform: "uppercase", color: "#ff9a9a", marginBottom: 10 }}>Flight activity</div>
-            <h2 style={{ margin: 0, fontSize: 38 }}>Crash detected</h2>
-            <p style={{ margin: "14px 0 22px", color: "#d9e6f8", lineHeight: 1.6 }}>The aircraft struck terrain or a structure. Review your flight data below.</p>
+      {crashed && flightState && (
+        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(8,12,18,0.75)", pointerEvents: "auto", zIndex: 102 }}>
+          <div style={{ width: 500, background: "rgba(14,22,32,0.95)", border: "2px solid rgba(255,100,100,0.3)", borderRadius: 24, padding: 32, color: "#fff", textAlign: "center", boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+            <div style={{ fontSize: 13, letterSpacing: "0.2em", textTransform: "uppercase", color: "#ff9a9a", marginBottom: 12, fontWeight: 700 }}>⚠️ FLIGHT TERMINATED</div>
+            <h2 style={{ margin: 0, fontSize: 42, marginBottom: 16, color: "#ff6b6b" }}>CRASH DETECTED</h2>
+            <p style={{ margin: "0 0 24px", color: "#d9e6f8", lineHeight: 1.7, fontSize: 14 }}>
+              Aircraft struck terrain or structure. Flight ended at {Math.round(flightState.y * 10.7639)} ft altitude.
+            </p>
             
-            <div style={{ background: "rgba(0,0,0,0.3)", borderRadius: 12, padding: 16, marginBottom: 20 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
+            <div style={{ background: "rgba(0,0,0,0.3)", borderRadius: 12, padding: 18, marginBottom: 20, border: "1px solid rgba(255,255,255,0.1)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
                 <div>
-                  <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 4 }}>Total Score</div>
-                  <div style={{ fontSize: 28, fontWeight: 800, color: "#4ade80" }}>{flightState.score}</div>
+                  <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 6 }}>Final Score</div>
+                  <div style={{ fontSize: 32, fontWeight: 800, color: "#4ade80" }}>{flightState.score}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 4 }}>Landings</div>
-                  <div style={{ fontSize: 28, fontWeight: 800, color: "#60a5fa" }}>{flightState.landings}</div>
+                  <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 6 }}>Landings</div>
+                  <div style={{ fontSize: 32, fontWeight: 800, color: "#60a5fa" }}>{flightState.landings}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 6 }}>Flight Time</div>
+                  <div style={{ fontSize: 32, fontWeight: 800, color: "#ffd700" }}>-</div>
                 </div>
               </div>
             </div>
             
-            <button onClick={onRestart} style={{ border: "none", borderRadius: 999, background: "linear-gradient(135deg, #f97316, #ef4444)", color: "#fff", fontWeight: 800, padding: "14px 26px", fontSize: 17, cursor: "pointer", pointerEvents: "auto" }}>Restart flight</button>
+            <button 
+              onClick={onRestart} 
+              style={{ 
+                border: "none", 
+                borderRadius: 8, 
+                background: "linear-gradient(135deg, #f97316, #ef4444)", 
+                color: "#fff", 
+                fontWeight: 800, 
+                padding: "14px 32px", 
+                fontSize: 16, 
+                cursor: "pointer",
+                pointerEvents: "auto",
+                marginRight: 12,
+                display: "inline-block"
+              }}
+            >
+              RESTART FLIGHT
+            </button>
+            <button 
+              onClick={() => setStarted(false)} 
+              style={{ 
+                border: "1px solid rgba(255,255,255,0.2)", 
+                borderRadius: 8, 
+                background: "rgba(255,255,255,0.05)", 
+                color: "#fff", 
+                fontWeight: 700, 
+                padding: "14px 32px", 
+                fontSize: 16, 
+                cursor: "pointer",
+                pointerEvents: "auto",
+                display: "inline-block"
+              }}
+            >
+              RETURN TO MENU
+            </button>
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
