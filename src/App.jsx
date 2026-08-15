@@ -117,9 +117,17 @@ function RealisticPlane({ plane, airlineColor }) {
       </mesh>
 
       {[[-1.45, -0.1, 0.8], [1.45, -0.1, 0.8], [-1.45, -0.1, -1.5], [1.45, -0.1, -1.5]].map(([x, y, z], index) => (
-        <mesh key={index} position={[x, y, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.16, 0.16, 1.2, 14]} />
-          <meshStandardMaterial color="#444" metalness={0.8} roughness={0.33} />
+        <mesh key={`gear-${index}`} position={[x, y, z]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.16, 0.16, 1.2, 16]} />
+          <meshStandardMaterial color="#2a2a2a" metalness={0.9} roughness={0.3} />
+        </mesh>
+      ))}
+
+      {/* Cabin windows */}
+      {[...Array(8)].map((_, i) => (
+        <mesh key={`window-${i}`} position={[0.45, 0.28, -bodyLength * 0.2 + i * 2.2]}>
+          <boxGeometry args={[0.3, 0.38, 0.08]} />
+          <meshStandardMaterial color="#1a3a52" emissive="#0d5a9c" emissiveIntensity={0.6} transparent opacity={0.9} />
         </mesh>
       ))}
 
@@ -152,87 +160,144 @@ function AirportScene() {
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -18, -200]}>
         <planeGeometry args={[620, 860]} />
-        <meshStandardMaterial color="#90d0f0" />
+        <meshStandardMaterial color="#1a4d6d" metalness={0.6} roughness={0.4} />
       </mesh>
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -10, -200]}>
         <planeGeometry args={[620, 760]} />
-        <meshStandardMaterial color="#75a4c5" />
+        <meshStandardMaterial color="#2a6fa3" metalness={0.5} roughness={0.45} />
       </mesh>
 
       <mesh position={[0, -2.5, -205]}>
         <boxGeometry args={[220, 3, 760]} />
-        <meshStandardMaterial color="#8fa287" />
+        <meshStandardMaterial color="#6b7c59" roughness={0.8} metalness={0.1} />
       </mesh>
 
-      {/* Main runway */}
+      {/* Main runway - realistic asphalt */}
       <mesh position={[0, 0.25, -98]}>
         <boxGeometry args={[60, 0.4, 320]} />
-        <meshStandardMaterial color="#1d2430" />
+        <meshStandardMaterial color="#0a0e14" roughness={0.85} metalness={0.15} />
       </mesh>
 
-      {/* Runway markings */}
-      <mesh position={[0, 0.35, -98]}>
-        <boxGeometry args={[22, 0.06, 320]} />
-        <meshStandardMaterial color="#f8fafc" />
-      </mesh>
+      {/* Runway center markings - dashed lines */}
+      {[...Array(20)].map((_, i) => (
+        <mesh key={`mark-${i}`} position={[0, 0.36, -98 + (i - 10) * 32]}>
+          <boxGeometry args={[22, 0.05, 16]} />
+          <meshStandardMaterial color="#f8fafc" emissive="#ffffff" emissiveIntensity={0.2} />
+        </mesh>
+      ))}
 
       {/* Secondary runway */}
       <mesh position={[0, 0.25, -300]}>
         <boxGeometry args={[48, 0.4, 200]} />
-        <meshStandardMaterial color="#2a3a48" />
+        <meshStandardMaterial color="#0f1319" roughness={0.85} metalness={0.15} />
       </mesh>
 
       {/* Secondary runway markings */}
-      <mesh position={[0, 0.35, -300]}>
-        <boxGeometry args={[18, 0.06, 200]} />
-        <meshStandardMaterial color="#e8ecf1" />
-      </mesh>
+      {[...Array(14)].map((_, i) => (
+        <mesh key={`mark2-${i}`} position={[0, 0.36, -300 + (i - 7) * 30]}>
+          <boxGeometry args={[18, 0.05, 14]} />
+          <meshStandardMaterial color="#f0f4f8" emissive="#ffffff" emissiveIntensity={0.2} />
+        </mesh>
+      ))}
 
-      {/* Tower/Building */}
+      {/* Control Tower - modern design */}
       <mesh position={[0, 6, -215]}>
         <boxGeometry args={[120, 1.2, 2]} />
-        <meshStandardMaterial color="#d43d3d" metalness={0.45} roughness={0.42} />
+        <meshStandardMaterial color="#c41e3a" metalness={0.6} roughness={0.35} />
       </mesh>
 
-      {/* Runway lights */}
+      {/* Tower top - white section */}
+      <mesh position={[0, 7.2, -215]}>
+        <boxGeometry args={[8, 0.6, 1.2]} />
+        <meshStandardMaterial color="#f5f7fa" metalness={0.8} roughness={0.15} />
+      </mesh>
+
+      {/* Runway approach lights */}
       {[...Array(12)].map((_, i) => {
         const x = -26 + i * 5;
         return (
           <mesh key={`light-${i}`} position={[x, 0.6, -120]}>
-            <boxGeometry args={[1.6, 0.12, 0.6]} />
-            <meshStandardMaterial color="#f8fafc" emissive="#f8fafc" emissiveIntensity={0.7} />
+            <cylinderGeometry args={[0.25, 0.25, 0.15, 8]} />
+            <meshStandardMaterial color="#ffffff" emissive="#ffff99" emissiveIntensity={0.8} />
           </mesh>
         );
       })}
 
-      {/* Terminal buildings */}
+      {/* Runway edge lights */}
+      {[...Array(16)].map((_, i) => {
+        return (
+          <mesh key={`edge-l-${i}`} position={[-32, 0.5, -120 + i * 20]}>
+            <cylinderGeometry args={[0.18, 0.18, 0.12, 8]} />
+            <meshStandardMaterial color="#22ff22" emissive="#00dd00" emissiveIntensity={0.9} />
+          </mesh>
+        );
+      })}
+
+      {[...Array(16)].map((_, i) => {
+        return (
+          <mesh key={`edge-r-${i}`} position={[32, 0.5, -120 + i * 20]}>
+            <cylinderGeometry args={[0.18, 0.18, 0.12, 8]} />
+            <meshStandardMaterial color="#22ff22" emissive="#00dd00" emissiveIntensity={0.9} />
+          </mesh>
+        );
+      })}
+
+      {/* Terminal buildings - modern glass & steel */}
       <mesh position={[0, 16, -255]}>
         <boxGeometry args={[10, 28, 1.6]} />
-        <meshStandardMaterial color="#d7dde8" metalness={0.8} roughness={0.22} />
+        <meshStandardMaterial color="#c8d3e3" metalness={0.85} roughness={0.18} />
       </mesh>
+
+      {/* Terminal windows */}
+      {[...Array(12)].map((_, i) => (
+        <mesh key={`terminal-win-${i}`} position={[0, 10 + i * 2.2, -255.3]}>
+          <boxGeometry args={[8, 1.8, 0.1]} />
+          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
+        </mesh>
+      ))}
 
       <mesh position={[-18, 13, -270]}>
         <boxGeometry args={[14, 26, 1.4]} />
-        <meshStandardMaterial color="#d5dbe7" metalness={0.8} roughness={0.25} />
+        <meshStandardMaterial color="#c8d3e3" metalness={0.85} roughness={0.18} />
       </mesh>
+
+      {/* Terminal 2 windows */}
+      {[...Array(10)].map((_, i) => (
+        <mesh key={`terminal2-win-${i}`} position={[-18, 9 + i * 2.4, -270.3]}>
+          <boxGeometry args={[12, 2, 0.1]} />
+          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
+        </mesh>
+      ))}
 
       <mesh position={[18, 14, -270]}>
         <boxGeometry args={[14, 28, 1.4]} />
-        <meshStandardMaterial color="#d5dbe7" metalness={0.8} roughness={0.25} />
+        <meshStandardMaterial color="#c8d3e3" metalness={0.85} roughness={0.18} />
       </mesh>
 
-      {/* Control tower lights */}
+      {/* Terminal 3 windows */}
+      {[...Array(10)].map((_, i) => (
+        <mesh key={`terminal3-win-${i}`} position={[18, 10 + i * 2.4, -270.3]}>
+          <boxGeometry args={[12, 2, 0.1]} />
+          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
+        </mesh>
+      ))}
+
+      {/* Tower beacon light */}
       <mesh position={[0, 18, -360]}>
-        <boxGeometry args={[25, 1.2, 1.2]} />
-        <meshStandardMaterial color="#f7d365" emissive="#f7d365" emissiveIntensity={0.35} />
+        <cylinderGeometry args={[1.8, 1.8, 0.8, 12]} />
+        <meshStandardMaterial color="#ffcc00" emissive="#ffaa00" emissiveIntensity={0.6} />
       </mesh>
 
-      {/* City skyline */}
+      {/* City skyline - more realistic materials */}
       {skyline.map((block, idx) => (
         <mesh key={`skyline-${idx}`} position={[block.x, block.y, block.z]}>
           <boxGeometry args={[block.width, block.height, block.depth]} />
-          <meshStandardMaterial color={idx % 2 === 0 ? "#c1c9d7" : "#8b93a5"} metalness={0.2} roughness={0.78} />
+          <meshStandardMaterial 
+            color={idx % 3 === 0 ? "#8b9aaa" : idx % 3 === 1 ? "#a6b5c5" : "#7a8a9a"} 
+            metalness={0.4} 
+            roughness={0.65} 
+          />
         </mesh>
       ))}
     </>
@@ -627,11 +692,12 @@ export default function App() {
   return (
     <div style={{ width: "100vw", height: "100vh", background: "#09121f", overflow: "hidden", fontFamily: "Inter, Arial, sans-serif" }}>
       <Canvas camera={{ position: [0, 8, 26], fov: 58 }}>
-        <color attach="background" args={["#8ecdf7"]} />
-        <fog attach="fog" args={["#bfe8ff", 40, 260]} />
-        <Sky sunPosition={[100, 40, 80]} inclination={0.52} azimuth={0.34} distance={450000} turbidity={7} rayleigh={1.8} mieCoefficient={0.005} mieDirectionalG={0.75} />
-        <ambientLight intensity={1.15} />
-        <directionalLight position={[20, 30, 10]} intensity={1.8} color="#fff7dd" />
+        <color attach="background" args={["#87ceeb"]} />
+        <fog attach="fog" args={["#b0d8f5", 50, 280]} />
+        <Sky sunPosition={[100, 45, 80]} inclination={0.5} azimuth={0.35} distance={450000} turbidity={6} rayleigh={2} mieCoefficient={0.004} mieDirectionalG={0.78} />
+        <ambientLight intensity={1.3} />
+        <directionalLight position={[30, 40, 20]} intensity={2.2} color="#fff8e1" shadow={{ mapSize: [2048, 2048] }} />
+        <directionalLight position={[-20, 25, -30]} intensity={0.5} color="#e3d5f5" />
         <AirportScene />
         {started ? (
           <FlightScene 
