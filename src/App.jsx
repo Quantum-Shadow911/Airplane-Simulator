@@ -33,6 +33,23 @@ const airlines = [
   "Garuda Indonesia", "Thai Airways", "Malaysia Airlines", "Swiss International", "Aegean Airlines", "American Eagle", "Air Europa"
 ];
 
+const gameModes = [
+  { id: "free", name: "Free Flight", detail: "Explore the Bay Area without a route." },
+  { id: "tour", name: "San Francisco Scenic Tour", detail: "Fly through seven Bay Area landmarks." },
+  { id: "challenge", name: "Landing Challenge", detail: "Practice alignment and smooth runway touchdowns." },
+];
+
+const scenicTour = [
+  { name: "SFO departure", x: 0, z: -20 },
+  { name: "San Francisco Bay", x: 30, z: -180 },
+  { name: "Downtown skyline", x: -44, z: -324 },
+  { name: "Coit Tower", x: -95, z: -390 },
+  { name: "Alcatraz", x: -150, z: -480 },
+  { name: "Golden Gate Bridge", x: 0, z: -520 },
+  { name: "Marin Headlands", x: -180, z: -610 },
+  { name: "Return to SFO", x: 0, z: 28 },
+];
+
 function getAirlineColor(name) {
   const palette = {
     "American Airlines": "#f7b500",
@@ -279,6 +296,52 @@ const SkyDome = memo(function SkyDome() {
   }, []);
 
   return <mesh geometry={geometry} material={material} renderOrder={-1} frustumCulled={false} />;
+});
+
+const WeatherScene = memo(function WeatherScene({ weather, timeOfDay }) {
+  const rainRef = useRef();
+  const rain = useMemo(() => {
+    const positions = new Float32Array(600 * 3);
+    let seed = 1447;
+    for (let i = 0; i < 600; i += 1) {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      positions[i * 3] = (seed / 4294967296) * 360 - 180;
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      positions[i * 3 + 1] = (seed / 4294967296) * 130 + 10;
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      positions[i * 3 + 2] = (seed / 4294967296) * 700 - 650;
+    }
+    return positions;
+  }, []);
+  useFrame((_, delta) => {
+    if (!rainRef.current || weather !== "rain") return;
+    rainRef.current.position.y -= delta * 18;
+    if (rainRef.current.position.y < -25) rainRef.current.position.y = 0;
+  });
+  const cloudPositions = [[-80, 55, -130], [40, 68, -260], [-150, 48, -430], [150, 72, -600]];
+  return (
+    <>
+      {(weather === "cloudy" || weather === "fog" || weather === "rain") &&
+        cloudPositions.map(([x, y, z], index) => (
+          <group key={index} position={[x, y, z]} scale={weather === "fog" ? [18, 8, 12] : [14, 7, 10]}>
+            {[[-8,0,0],[0,1,0],[8,-1,0],[3,3,1]].map((p, i) => (
+              <mesh key={i} position={p}>
+                <sphereGeometry args={[weather === "fog" ? 5 : 4, 12, 8]} />
+                <meshBasicMaterial color={weather === "fog" ? "#c7d0ce" : "#d4dde2"} transparent opacity={weather === "fog" ? 0.48 : 0.82} depthWrite={false} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      {weather === "rain" && (
+        <points ref={rainRef}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" count={rain.length / 3} array={rain} itemSize={3} />
+          </bufferGeometry>
+          <pointsMaterial color="#b9daf0" size={0.42} transparent opacity={0.72} depthWrite={false} />
+        </points>
+      )}
+    </>
+  );
 });
 
 const CityBuildings = memo(function CityBuildings({ blocks }) {
@@ -540,7 +603,7 @@ const PreviewPlane = memo(function PreviewPlane({ plane, airline }) {
   );
 });
 
-const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset, resetToken, onStateUpdate, skyline }) {
+const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset, resetToken, onStateUpdate, skyline, mode, weather }) {
   const planeRef = useRef();
   const keys = useRef({});
   const stateRef = useRef(createFlightState());
@@ -552,6 +615,7 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
   const forwardRef = useRef(new THREE.Vector3());
   const rightRef = useRef(new THREE.Vector3());
   const desiredCameraRef = useRef(new THREE.Vector3());
+  const tourIndexRef = useRef(0);
   const { camera } = useThree();
   const cameraNames = ["CHASE", "COCKPIT", "SIDE", "TOP"];
 
@@ -583,6 +647,7 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
     keys.current = {};
     accumulator.current = 0;
     snapshotClock.current = 0;
+    tourIndexRef.current = 0;
   }, [plane.id, resetToken]);
 
   useFrame((_, delta) => {
@@ -597,7 +662,7 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
           throttleDown: keys.current.s,
           pitch: Number(keys.current.arrowup) - Number(keys.current.arrowdown),
           roll: Number(keys.current.d) - Number(keys.current.a),
-          rudder: Number(keys.current.e) - Number(keys.current.q),
+          rudder: Number(keys.current.e) - Number(keys.current.q) + (weather === "rain" ? 0.035 : weather === "cloudy" ? 0.018 : 0),
           brakes: keys.current[" "],
           paused: paused.current,
         }, plane, 1 / 60);
@@ -631,6 +696,13 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
     camera.position.lerp(desiredCamera, smoothing);
     camera.lookAt(cameraTarget.current);
 
+    if (mode === "tour" && tourIndexRef.current < scenicTour.length) {
+      const waypoint = scenicTour[tourIndexRef.current];
+      if (Math.hypot(state.x - waypoint.x, state.z - waypoint.z) < 45) {
+        tourIndexRef.current += 1;
+      }
+    }
+
     snapshotClock.current += frameDelta;
     if (snapshotClock.current >= 0.1) {
       snapshotClock.current = 0;
@@ -639,6 +711,9 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
         heading: normalizeHeading(state.heading),
         cameraName: cameraNames[cameraMode.current],
         paused: paused.current,
+        mode,
+        tourIndex: tourIndexRef.current,
+        weather,
       });
     }
 
@@ -689,6 +764,9 @@ function CockpitView({ flightState, plane }) {
   const direction = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(headingDeg / 45) % 8];
   const minutes = Math.floor(flightState.flightTime / 60).toString().padStart(2, "0");
   const seconds = Math.floor(flightState.flightTime % 60).toString().padStart(2, "0");
+  const tourWaypoint = flightState.mode === "tour"
+    ? scenicTour[Math.min(flightState.tourIndex || 0, scenicTour.length - 1)]
+    : null;
   
   return (
     <div className="flight-hud">
@@ -713,10 +791,40 @@ function CockpitView({ flightState, plane }) {
         <span>{flightState.cameraName} CAMERA</span>
         <span>LANDINGS {flightState.landings} · SCORE {flightState.score}</span>
       </footer>
+      {tourWaypoint && (
+        <aside className="tour-waypoint">
+          <span>TOUR {Math.min((flightState.tourIndex || 0) + 1, scenicTour.length)} / {scenicTour.length}</span>
+          <strong>{tourWaypoint.name}</strong>
+        </aside>
+      )}
       {(flightState.stallWarning || flightState.fuel < 20) && (
         <div className="hud-warning">{flightState.stallWarning ? "STALL WARNING" : ""}{flightState.stallWarning && flightState.fuel < 20 ? " · " : ""}{flightState.fuel < 20 ? "LOW FUEL" : ""}</div>
       )}
       {flightState.landingQuality !== "none" && <div className="landing-feedback">{flightState.landingQuality.toUpperCase()} LANDING</div>}
+    </div>
+  );
+}
+
+function TouchControls() {
+  const press = (key, pressed) => {
+    window.dispatchEvent(new KeyboardEvent(pressed ? "keydown" : "keyup", { key, bubbles: true }));
+  };
+  const controlButton = (label, key) => (
+    <button
+      key={key}
+      onPointerDown={(event) => { event.preventDefault(); press(key, true); }}
+      onPointerUp={(event) => { event.preventDefault(); press(key, false); }}
+      onPointerLeave={() => press(key, false)}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="touch-controls" aria-label="Touch flight controls">
+      <div>{controlButton("W", "w")}{controlButton("S", "s")}</div>
+      <div>{controlButton("←", "a")}{controlButton("↑", "ArrowUp")}{controlButton("↓", "ArrowDown")}{controlButton("→", "d")}</div>
+      <div>{controlButton("GEAR", "g")}{controlButton("FLAPS", "f")}{controlButton("BRAKE", " ")}</div>
     </div>
   );
 }
@@ -783,6 +891,7 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
           </button>
         </div>
       )}
+      {started && !crashed && <TouchControls />}
 
       {started && !crashed && (
         <div className="aircraft-position-marker" aria-label={`${plane.name} in flight`}>
@@ -869,12 +978,21 @@ export default function App() {
   const [flightState, setFlightState] = useState(null);
   const [aircraftSearch, setAircraftSearch] = useState("");
   const [airlineSearch, setAirlineSearch] = useState("");
+  const [gameMode, setGameMode] = useState(() => localStorage.getItem("sf-airops-mode") || "free");
+  const [weather, setWeather] = useState(() => localStorage.getItem("sf-airops-weather") || "clear");
+  const [timeOfDay, setTimeOfDay] = useState(() => localStorage.getItem("sf-airops-time") || "afternoon");
   const skyline = useMemo(() => buildCityBlocks(), []);
 
   const selectedPlane = planeCatalog.find((plane) => plane.id === selectedPlaneId) || planeCatalog[0];
   const visibleAircraft = planeCatalog.filter((plane) => plane.name.toLowerCase().includes(aircraftSearch.toLowerCase()));
   const visibleAirlines = airlines.filter((airline) => airline.toLowerCase().includes(airlineSearch.toLowerCase()));
   const handleCrash = useCallback(() => setCrashed(true), []);
+
+  useEffect(() => {
+    localStorage.setItem("sf-airops-mode", gameMode);
+    localStorage.setItem("sf-airops-weather", weather);
+    localStorage.setItem("sf-airops-time", timeOfDay);
+  }, [gameMode, weather, timeOfDay]);
 
   const startFlight = () => {
     setCrashed(false);
@@ -891,12 +1009,13 @@ export default function App() {
   return (
     <div style={{ width: "100vw", height: "100vh", background: "#09121f", overflow: "hidden", fontFamily: "Inter, Arial, sans-serif" }}>
       <Canvas dpr={0.7} camera={{ position: [0, 8, 26], fov: 58 }}>
-        <color attach="background" args={["#87ceeb"]} />
-        <fog attach="fog" args={["#b0d8f5", 50, 280]} />
+        <color attach="background" args={[weather === "fog" ? "#9aa9a8" : timeOfDay === "night" ? "#07101e" : timeOfDay === "sunset" ? "#9b7e91" : "#87ceeb"]} />
+        <fog attach="fog" args={[weather === "fog" ? "#a9b5b2" : timeOfDay === "sunset" ? "#b69a9d" : "#b0d8f5", weather === "fog" ? 20 : 50, weather === "fog" ? 150 : 280]} />
         <SkyDome />
-        <ambientLight intensity={1.3} />
-        <directionalLight position={[30, 40, 20]} intensity={2.2} color="#fff8e1" />
-        <directionalLight position={[-20, 25, -30]} intensity={0.5} color="#e3d5f5" />
+        <WeatherScene weather={weather} timeOfDay={timeOfDay} />
+        <ambientLight intensity={timeOfDay === "night" ? 0.32 : timeOfDay === "sunset" ? 0.75 : 1.3} />
+        <directionalLight position={timeOfDay === "sunset" ? [-100, 18, 20] : timeOfDay === "morning" ? [-30, 28, 60] : [30, 40, 20]} intensity={timeOfDay === "night" ? 0.3 : timeOfDay === "sunset" ? 1.5 : 2.2} color={timeOfDay === "sunset" ? "#ffb477" : timeOfDay === "night" ? "#7e91bd" : "#fff8e1"} />
+        <directionalLight position={[-20, 25, -30]} intensity={timeOfDay === "night" ? 0.12 : 0.5} color="#e3d5f5" />
         <AirportScene skyline={skyline} />
         {started ? (
           <FlightScene 
@@ -908,6 +1027,8 @@ export default function App() {
             resetToken={resetToken}
             onStateUpdate={setFlightState}
             skyline={skyline}
+            mode={gameMode}
+            weather={weather}
           />
         ) : (
           <PreviewPlane plane={selectedPlane} airline={selectedAirline} />
@@ -933,6 +1054,41 @@ export default function App() {
                 <h1 style={{ margin: 0, color: "#fff", fontSize: 42 }}>San Francisco Air Ops</h1>
               </div>
               <button onClick={startFlight} style={{ border: "none", borderRadius: 999, background: "linear-gradient(135deg, #4f8cff 0%, #7a5cff 100%)", color: "#fff", padding: "14px 28px", fontSize: 17, fontWeight: 800, cursor: "pointer", boxShadow: "0 18px 30px rgba(86, 118, 255, 0.38)" }}>Start flight</button>
+            </div>
+
+            <div className="mode-settings">
+              <div className="mode-list" role="radiogroup" aria-label="Game mode">
+                {gameModes.map((mode) => (
+                  <button
+                    key={mode.id}
+                    role="radio"
+                    aria-checked={gameMode === mode.id}
+                    className={gameMode === mode.id ? "active" : ""}
+                    onClick={() => setGameMode(mode.id)}
+                  >
+                    <strong>{mode.name}</strong>
+                    <span>{mode.detail}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="setting-selects">
+                <label>Weather
+                  <select value={weather} onChange={(event) => setWeather(event.target.value)}>
+                    <option value="clear">Clear</option>
+                    <option value="cloudy">Cloudy</option>
+                    <option value="fog">Fog</option>
+                    <option value="rain">Light rain</option>
+                  </select>
+                </label>
+                <label>Time
+                  <select value={timeOfDay} onChange={(event) => setTimeOfDay(event.target.value)}>
+                    <option value="morning">Morning</option>
+                    <option value="afternoon">Afternoon</option>
+                    <option value="sunset">Sunset</option>
+                    <option value="night">Night</option>
+                  </select>
+                </label>
+              </div>
             </div>
 
             <div className="selection-grid">

@@ -188,7 +188,140 @@ input:focus-visible {
   gap: 24px;
 }
 
+.mode-settings {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px;
+  background: rgba(255,255,255,0.035);
+}
+
+.mode-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mode-list button {
+  min-height: 68px;
+  display: grid;
+  align-content: center;
+  text-align: left;
+  gap: 4px;
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 12px;
+  color: #cbd8e6;
+  background: rgba(255,255,255,0.03);
+  padding: 9px 11px;
+  cursor: pointer;
+}
+
+.mode-list button.active {
+  border-color: #78b7ff;
+  background: rgba(79,140,255,0.18);
+  color: #fff;
+}
+
+.mode-list button span {
+  font-size: 10px;
+  line-height: 1.35;
+  opacity: 0.72;
+}
+
+.setting-selects {
+  display: flex;
+  gap: 8px;
+}
+
+.setting-selects label {
+  display: grid;
+  gap: 5px;
+  color: #a9c7dc;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.setting-selects select {
+  min-width: 110px;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 8px;
+  color: #fff;
+  background: #111d2b;
+  padding: 8px;
+}
+
+.tour-waypoint {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  display: grid;
+  gap: 3px;
+  border: 1px solid rgba(116,218,183,0.35);
+  border-radius: 10px;
+  background: rgba(7,18,30,0.72);
+  padding: 9px 12px;
+  pointer-events: none;
+}
+
+.tour-waypoint span {
+  color: #90f2c8;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+.tour-waypoint strong {
+  font-size: 12px;
+}
+
+.touch-controls {
+  display: none;
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 103;
+}
+
+.touch-controls > div {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.touch-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(8,18,28,0.72);
+  font-size: 11px;
+  font-weight: 800;
+  touch-action: none;
+}
+
 @media (max-width: 760px) {
+  .touch-controls {
+    display: flex;
+  }
+
+  .mode-settings {
+    grid-template-columns: 1fr;
+  }
+
+  .mode-list {
+    grid-template-columns: 1fr;
+  }
+
   .selection-overlay {
     justify-content: center !important;
     background: rgba(7, 14, 22, 0.82) !important;

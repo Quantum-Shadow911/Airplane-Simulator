@@ -12,6 +12,11 @@ A browser-based 3D arcade flight simulator built with React, Three.js, React Thr
 - A generated San Francisco-inspired environment with downtown towers, Coit Tower, a suspension bridge, island landmarks, water, runway markings, taxiway/apron details, terminal buildings, and a vertical control tower.
 - Collision objects share the same deterministic city data as the rendered buildings.
 - Responsive flight HUD, aircraft/airline search, crash recovery, restart, and keyboard controls.
+- Free Flight, Scenic Tour, and Landing Challenge modes.
+- Clear, cloudy, fog, and light-rain weather presets with matching atmosphere and limited handling effects.
+- Morning, afternoon, sunset, and night lighting.
+- Touch flight controls for phones and tablets.
+- Saved game-mode, weather, and time settings in local storage.
 
 The scenery and aircraft are procedural; the skyline and landmarks are stylized rather than geographic replicas. This is an arcade simulator, not a certified or aerodynamically accurate flight model.
 
@@ -86,6 +91,6 @@ To deploy:
 ## Known limitations
 
 - The Bay Area layout is a compact stylized scene, not a navigationally accurate map.
-- Only the four listed camera modes are available. Weather, day/night, sound, AI traffic, mobile touch controls, scenic-tour missions, and saved settings are not implemented.
+- Sound, AI aircraft, bridge traffic, boats, and fullscreen graphic capture are not yet implemented.
 - Aircraft handling is intentionally arcade-oriented; stall and lift are simplified and are not suitable for real-world training.
 - WebGL support is required.
