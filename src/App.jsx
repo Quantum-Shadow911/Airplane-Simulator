@@ -1,23 +1,27 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Sky } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+import {
+  clamp,
+  createFlightState,
+  METERS_TO_FEET,
+  normalizeHeading,
+  stepFlight,
+} from "./simulation/flightPhysics";
 
 const planeCatalog = [
-  { id: "A320", name: "Airbus A320-200", type: "Narrow-body", length: 37.6, wingspan: 35.8, maxSpeed: 260, acceleration: 120, climbRate: 1.55, turnRate: 1.8, color: "#f5f7fb", accent: "#dc2626", engines: 2 },
-  { id: "B737", name: "Boeing 737-800", type: "Short-haul", length: 39.5, wingspan: 34.3, maxSpeed: 270, acceleration: 128, climbRate: 1.6, turnRate: 1.85, color: "#edf2ff", accent: "#0057b8", engines: 2 },
-  { id: "A350", name: "Airbus A350-900", type: "Long-haul", length: 66.8, wingspan: 64.8, maxSpeed: 330, acceleration: 140, climbRate: 1.7, turnRate: 1.7, color: "#f7fbff", accent: "#1d4ed8", engines: 2 },
-  { id: "B787", name: "Boeing 787 Dreamliner", type: "Wide-body", length: 63.0, wingspan: 60.1, maxSpeed: 320, acceleration: 138, climbRate: 1.68, turnRate: 1.72, color: "#eff7ff", accent: "#0f172a", engines: 2 },
-  { id: "A380", name: "Airbus A380-800", type: "Superjumbo", length: 72.7, wingspan: 79.8, maxSpeed: 350, acceleration: 148, climbRate: 1.74, turnRate: 1.5, color: "#f3f7ff", accent: "#f59e0b", engines: 4 },
-  { id: "A220", name: "Airbus A220-300", type: "Regional jet", length: 38.7, wingspan: 35.1, maxSpeed: 255, acceleration: 118, climbRate: 1.52, turnRate: 1.8, color: "#f8fafc", accent: "#0ea5e9", engines: 2 },
-  { id: "CRJ700", name: "Bombardier CRJ700", type: "Regional", length: 30.1, wingspan: 23.2, maxSpeed: 235, acceleration: 110, climbRate: 1.45, turnRate: 1.9, color: "#f7f3ff", accent: "#7c3aed", engines: 2 },
-  { id: "C172", name: "Cessna 172 Skyhawk", type: "Light aircraft", length: 8.3, wingspan: 11.0, maxSpeed: 140, acceleration: 84, climbRate: 1.8, turnRate: 2.2, color: "#ffffff", accent: "#16a34a", engines: 1 },
-  { id: "P51", name: "P-51 Mustang", type: "Fighter", length: 9.8, wingspan: 11.3, maxSpeed: 185, acceleration: 92, climbRate: 2.0, turnRate: 2.4, color: "#f3f4f6", accent: "#111827", engines: 1 },
-  { id: "F16", name: "F-16 Fighting Falcon", type: "Jet fighter", length: 15.1, wingspan: 9.4, maxSpeed: 215, acceleration: 100, climbRate: 2.1, turnRate: 2.7, color: "#e2e8f0", accent: "#dc2626", engines: 1 },
-  { id: "MD11", name: "MD-11", type: "Freighter", length: 61.2, wingspan: 51.8, maxSpeed: 280, acceleration: 126, climbRate: 1.52, turnRate: 1.6, color: "#fff7ed", accent: "#f97316", engines: 3 },
-  { id: "E190", name: "Embraer E190", type: "Regional jet", length: 36.2, wingspan: 28.7, maxSpeed: 250, acceleration: 118, climbRate: 1.55, turnRate: 1.82, color: "#f8fafc", accent: "#2563eb", engines: 2 }
+  { id: "A320", name: "Airbus A320-200", type: "Narrow-body", length: 37.6, wingspan: 35.8, maxSpeed: 260, acceleration: 120, stallSpeed: 55, takeoffSpeed: 72, color: "#f5f7fb", accent: "#dc2626", engines: 2 },
+  { id: "B737", name: "Boeing 737-800", type: "Short-haul", length: 39.5, wingspan: 34.3, maxSpeed: 270, acceleration: 128, stallSpeed: 56, takeoffSpeed: 74, color: "#edf2ff", accent: "#0057b8", engines: 2 },
+  { id: "A350", name: "Airbus A350-900", type: "Long-haul", length: 66.8, wingspan: 64.8, maxSpeed: 330, acceleration: 140, stallSpeed: 61, takeoffSpeed: 80, color: "#f7fbff", accent: "#1d4ed8", engines: 2 },
+  { id: "B787", name: "Boeing 787 Dreamliner", type: "Wide-body", length: 63.0, wingspan: 60.1, maxSpeed: 320, acceleration: 138, stallSpeed: 60, takeoffSpeed: 78, color: "#eff7ff", accent: "#0f172a", engines: 2 },
+  { id: "A380", name: "Airbus A380-800", type: "Superjumbo", length: 72.7, wingspan: 79.8, maxSpeed: 350, acceleration: 148, stallSpeed: 66, takeoffSpeed: 86, color: "#f3f7ff", accent: "#f59e0b", engines: 4 },
+  { id: "A220", name: "Airbus A220-300", type: "Regional jet", length: 38.7, wingspan: 35.1, maxSpeed: 255, acceleration: 118, stallSpeed: 53, takeoffSpeed: 70, color: "#f8fafc", accent: "#0ea5e9", engines: 2 },
+  { id: "CRJ700", name: "Bombardier CRJ700", type: "Regional", length: 30.1, wingspan: 23.2, maxSpeed: 235, acceleration: 110, stallSpeed: 51, takeoffSpeed: 68, color: "#f7f3ff", accent: "#7c3aed", engines: 2 },
+  { id: "C172", name: "Cessna 172 Skyhawk", type: "Light aircraft", length: 8.3, wingspan: 11.0, maxSpeed: 140, acceleration: 84, stallSpeed: 42, takeoffSpeed: 58, color: "#ffffff", accent: "#16a34a", engines: 1 },
+  { id: "P51", name: "P-51 Mustang", type: "Fighter", length: 9.8, wingspan: 11.3, maxSpeed: 185, acceleration: 92, stallSpeed: 49, takeoffSpeed: 66, color: "#f3f4f6", accent: "#111827", engines: 1 },
+  { id: "F16", name: "F-16 Fighting Falcon", type: "Jet fighter", length: 15.1, wingspan: 9.4, maxSpeed: 215, acceleration: 100, stallSpeed: 52, takeoffSpeed: 70, color: "#e2e8f0", accent: "#dc2626", engines: 1 },
+  { id: "MD11", name: "MD-11", type: "Freighter", length: 61.2, wingspan: 51.8, maxSpeed: 280, acceleration: 126, stallSpeed: 58, takeoffSpeed: 76, color: "#fff7ed", accent: "#f97316", engines: 3 },
+  { id: "E190", name: "Embraer E190", type: "Regional jet", length: 36.2, wingspan: 28.7, maxSpeed: 250, acceleration: 118, stallSpeed: 52, takeoffSpeed: 69, color: "#f8fafc", accent: "#2563eb", engines: 2 }
 ];
 
 const airlines = [
@@ -79,113 +83,305 @@ function getAirlineColor(name) {
   return palette[name] || "#ffffff";
 }
 
-function RealisticPlane({ plane, airlineColor }) {
+const RealisticPlane = memo(function RealisticPlane({ plane, airlineColor }) {
   const scale = 0.72;
   const bodyLength = plane.length * scale;
   const wingSpan = plane.wingspan * scale;
+  const isLightAircraft = plane.id === "C172" || plane.id === "P51";
+  const isFighter = plane.id === "F16";
+  const wingShape = useMemo(() => {
+    const half = wingSpan / 2;
+    const shape = new THREE.Shape();
+    const sweep = isFighter ? half * 0.72 : isLightAircraft ? half * 0.08 : half * 0.2;
+    shape.moveTo(-half * 0.15, -1.5);
+    shape.lineTo(half * 0.15, -1.5);
+    shape.lineTo(half, sweep + 1.8);
+    shape.lineTo(half * 0.9, sweep + 3.2);
+    shape.lineTo(-half * 0.9, sweep + 3.2);
+    shape.lineTo(-half, sweep + 1.8);
+    shape.closePath();
+    return shape;
+  }, [isFighter, isLightAircraft, wingSpan]);
+  const enginePositions = plane.id === "MD11"
+    ? [-wingSpan * 0.28, wingSpan * 0.28]
+    : plane.engines === 4
+    ? [-wingSpan * 0.34, -wingSpan * 0.19, wingSpan * 0.19, wingSpan * 0.34]
+    : plane.engines === 3
+      ? [-wingSpan * 0.28, 0, wingSpan * 0.28]
+      : plane.engines === 2
+        ? [-wingSpan * 0.28, wingSpan * 0.28]
+        : [];
 
   return (
     <group scale={1.15}>
-      <mesh rotation={[0, 0, Math.PI / 2]} position={[0, 0, 0]}>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.5, 0]}>
         <capsuleGeometry args={[0.72, bodyLength, 10, 16]} />
-        <meshStandardMaterial color={plane.color} metalness={0.7} roughness={0.22} />
+        <meshStandardMaterial color={plane.color} metalness={0.35} roughness={0.34} />
       </mesh>
 
-      <mesh position={[0, 0.38, -bodyLength * 0.68]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[0.54, bodyLength * 0.28, 20]} />
+      <mesh position={[0, 0.5, -bodyLength * 0.53]} rotation={[-Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[0.58, bodyLength * 0.2, 20]} />
         <meshStandardMaterial color={plane.color} metalness={0.6} roughness={0.28} />
       </mesh>
 
-      <mesh position={[0, 0.3, bodyLength * 0.34]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[0.42, bodyLength * 0.2, 20]} />
-        <meshStandardMaterial color={plane.color} metalness={0.6} roughness={0.28} />
+      <mesh position={[0, isLightAircraft ? 1.3 : 0.34, -bodyLength * 0.08]} rotation={[Math.PI / 2, 0, 0]}>
+        <shapeGeometry args={[wingShape]} />
+        <meshStandardMaterial color={plane.id === "F16" ? plane.accent : "#e7edf5"} metalness={0.36} roughness={0.4} side={THREE.DoubleSide} />
       </mesh>
 
-      <mesh position={[0, 0.06, 0]}>
-        <boxGeometry args={[wingSpan, 0.12, 4.8]} />
-        <meshStandardMaterial color={airlineColor} metalness={0.8} roughness={0.18} />
+      <mesh position={[0, 0.65, bodyLength * 0.39]} rotation={[Math.PI / 2, 0, 0]}>
+        <shapeGeometry args={[new THREE.Shape([
+          new THREE.Vector2(-wingSpan * 0.26, -0.5),
+          new THREE.Vector2(wingSpan * 0.26, -0.5),
+          new THREE.Vector2(wingSpan * 0.31, 1.8),
+          new THREE.Vector2(-wingSpan * 0.31, 1.8),
+        ])]} />
+        <meshStandardMaterial color={airlineColor} metalness={0.5} roughness={0.32} side={THREE.DoubleSide} />
       </mesh>
 
-      <mesh position={[0, 0.3, -1.8]}>
-        <boxGeometry args={[wingSpan * 0.54, 0.1, 2.1]} />
-        <meshStandardMaterial color={airlineColor} metalness={0.8} roughness={0.18} />
+      <mesh position={[0, 1.15, bodyLength * 0.37]}>
+        <boxGeometry args={[Math.max(0.35, wingSpan * 0.035), 1.6, Math.max(1.3, bodyLength * 0.16)]} />
+        <meshStandardMaterial color={airlineColor} metalness={0.35} roughness={0.3} />
       </mesh>
 
-      <mesh position={[0, 1.1, -2.8]}>
-        <boxGeometry args={[0.34, 1.6, 1.2]} />
-        <meshStandardMaterial color={plane.accent} metalness={0.35} roughness={0.3} />
-      </mesh>
-
-      {[[-1.45, -0.1, 0.8], [1.45, -0.1, 0.8], [-1.45, -0.1, -1.5], [1.45, -0.1, -1.5]].map(([x, y, z], index) => (
-        <mesh key={`gear-${index}`} position={[x, y, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.16, 0.16, 1.2, 16]} />
-          <meshStandardMaterial color="#2a2a2a" metalness={0.9} roughness={0.3} />
-        </mesh>
+      {!isLightAircraft && enginePositions.map((x, index) => (
+        <group key={`engine-${index}`} position={[x, -0.35, -bodyLength * 0.08]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.72, 0.92, Math.max(3, bodyLength * 0.12), 16]} />
+            <meshStandardMaterial color={airlineColor} metalness={0.55} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0, -Math.max(1.5, bodyLength * 0.065)]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.67, 0.12, 8, 20]} />
+            <meshStandardMaterial color="#202b38" metalness={0.65} roughness={0.3} />
+          </mesh>
+        </group>
       ))}
+      {plane.id === "MD11" && (
+        <group position={[0, 1, bodyLength * 0.34]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.66, 0.86, Math.max(3, bodyLength * 0.12), 16]} />
+            <meshStandardMaterial color={airlineColor} metalness={0.55} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0, bodyLength * 0.065]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.62, 0.12, 8, 20]} />
+            <meshStandardMaterial color="#202b38" metalness={0.65} roughness={0.3} />
+          </mesh>
+        </group>
+      )}
+
+      {isLightAircraft && (
+        <>
+          <mesh position={[0, 0.35, -bodyLength * 0.1]}>
+            <boxGeometry args={[0.18, 0.18, bodyLength * 0.7]} />
+            <meshStandardMaterial color="#202b38" metalness={0.55} />
+          </mesh>
+          <mesh position={[0, 0.5, -bodyLength * 0.64]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.12, 0.12, 2.6, 10]} />
+            <meshStandardMaterial color="#dbeafe" metalness={0.7} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={`strut-${side}`} position={[side * wingSpan * 0.3, 0.3, 0]} rotation={[0, 0, side * 0.25]}>
+              <cylinderGeometry args={[0.07, 0.07, wingSpan * 0.64, 8]} />
+              <meshStandardMaterial color="#64748b" metalness={0.5} />
+            </mesh>
+          ))}
+        </>
+      )}
 
       {/* Cabin windows */}
-      {[...Array(8)].map((_, i) => (
-        <mesh key={`window-${i}`} position={[0.45, 0.28, -bodyLength * 0.2 + i * 2.2]}>
-          <boxGeometry args={[0.3, 0.38, 0.08]} />
-          <meshStandardMaterial color="#1a3a52" emissive="#0d5a9c" emissiveIntensity={0.6} transparent opacity={0.9} />
-        </mesh>
+      {!isLightAircraft && [...Array(plane.id === "A380" ? 14 : 10)].map((_, i) => (
+        [-1, 1].map((side) => (
+          <mesh key={`window-${i}-${side}`} position={[side * 0.69, 0.72, -bodyLength * 0.34 + i * (bodyLength * 0.065)]}>
+            <boxGeometry args={[0.045, 0.2, 0.38]} />
+            <meshStandardMaterial color="#183c57" emissive="#0d5a9c" emissiveIntensity={0.25} />
+          </mesh>
+        ))
       ))}
 
-      <mesh position={[0, 0.2, 1.4]}>
-        <boxGeometry args={[1.2, 0.6, 0.9]} />
-        <meshStandardMaterial color="#dfeaf7" transparent opacity={0.82} />
+      {plane.id === "A380" && (
+        <mesh position={[0, 1.05, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <capsuleGeometry args={[0.52, bodyLength * 0.64, 6, 12]} />
+          <meshStandardMaterial color={plane.color} roughness={0.35} />
+        </mesh>
+      )}
+
+      <mesh position={[0, 0.54, -bodyLength * 0.24]}>
+        <boxGeometry args={[1.4, 0.12, bodyLength * 0.28]} />
+        <meshStandardMaterial color={airlineColor} metalness={0.42} roughness={0.34} />
+      </mesh>
+
+      <group name="landing-gear">
+      {[[ -1.25, 0.2, bodyLength * 0.25], [1.25, 0.2, bodyLength * 0.25], [0, 0.2, -bodyLength * 0.22]].map(([x, y, z], index) => (
+        <group key={`gear-${index}`} position={[x, y, z]}>
+          <mesh>
+            <cylinderGeometry args={[0.12, 0.12, 0.8, 12]} />
+            <meshStandardMaterial color="#303a46" metalness={0.8} roughness={0.34} />
+          </mesh>
+          <mesh position={[0, -0.48, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.34, 0.34, 0.18, 16]} />
+            <meshStandardMaterial color="#111827" roughness={0.8} />
+          </mesh>
+        </group>
+      ))}
+      </group>
+
+      <mesh position={[0, 0.45, bodyLength * 0.12]}>
+        <boxGeometry args={[0.95, 0.42, Math.max(0.7, bodyLength * 0.045)]} />
+        <meshStandardMaterial color="#182c40" metalness={0.4} roughness={0.18} />
       </mesh>
     </group>
   );
-}
+});
 
 function buildCityBlocks() {
   const blocks = [];
+  let seed = 1984;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
   for (let i = 0; i < 85; i += 1) {
-    const width = 5 + Math.random() * 9;
-    const height = 12 + Math.random() * 52;
-    const depth = 5 + Math.random() * 10;
-    const x = -150 + Math.random() * 300;
-    const z = -220 - Math.random() * 500;
+    const width = 5 + random() * 9;
+    const height = 12 + random() * 52;
+    const depth = 5 + random() * 10;
+    const x = -150 + random() * 300;
+    const z = -220 - random() * 500;
     const y = height / 2;
-    blocks.push({ x, y, z, width, height, depth });
+    blocks.push({ x, y, z, width, height, depth, color: ["#70879b", "#9aa9b5", "#b2a995", "#677c87"][i % 4] });
   }
   return blocks;
 }
 
-function AirportScene() {
-  const skyline = useMemo(() => buildCityBlocks(), []);
+const SkyDome = memo(function SkyDome() {
+  const { geometry, material } = useMemo(() => {
+    const radius = 1500;
+    const skyGeometry = new THREE.SphereGeometry(radius, 32, 16);
+    const positions = skyGeometry.attributes.position;
+    const colors = new Float32Array(positions.count * 3);
+    const horizon = new THREE.Color("#c6e4ef");
+    const zenith = new THREE.Color("#4e91c3");
+    const color = new THREE.Color();
+    for (let index = 0; index < positions.count; index += 1) {
+      const height = positions.getY(index) / radius;
+      color.lerpColors(horizon, zenith, clamp((height + 0.06) / 0.9, 0, 1));
+      color.toArray(colors, index * 3);
+    }
+    skyGeometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return {
+      geometry: skyGeometry,
+      material: new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      }),
+    };
+  }, []);
+
+  return <mesh geometry={geometry} material={material} renderOrder={-1} frustumCulled={false} />;
+});
+
+const CityBuildings = memo(function CityBuildings({ blocks }) {
+  const meshRef = useRef();
+  const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
+  const material = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.66, metalness: 0.28 }), []);
+
+  useEffect(() => {
+    if (!meshRef.current) return;
+    const transform = new THREE.Object3D();
+    blocks.forEach((block, index) => {
+      transform.position.set(block.x, block.y, block.z);
+      transform.scale.set(block.width, block.height, block.depth);
+      transform.updateMatrix();
+      meshRef.current.setMatrixAt(index, transform.matrix);
+      meshRef.current.setColorAt(index, new THREE.Color(block.color));
+    });
+    meshRef.current.instanceMatrix.needsUpdate = true;
+    if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true;
+    meshRef.current.computeBoundingSphere();
+  }, [blocks]);
+
+  return <instancedMesh ref={meshRef} args={[geometry, material, blocks.length]} />;
+});
+
+const InstancedShapes = memo(function InstancedShapes({ items, shape = "box", materialOptions }) {
+  const meshRef = useRef();
+  const geometry = useMemo(() => {
+    if (shape === "sphere") return new THREE.SphereGeometry(0.5, 8, 6);
+    if (shape === "cylinder") return new THREE.CylinderGeometry(0.5, 0.5, 1, 6);
+    return new THREE.BoxGeometry(1, 1, 1);
+  }, [shape]);
+  const material = useMemo(() => new THREE.MeshStandardMaterial(materialOptions), [materialOptions]);
+
+  useEffect(() => {
+    if (!meshRef.current) return;
+    const transform = new THREE.Object3D();
+    items.forEach((item, index) => {
+      transform.position.set(...item.position);
+      transform.rotation.set(...(item.rotation || [0, 0, 0]));
+      transform.scale.set(...item.scale);
+      transform.updateMatrix();
+      meshRef.current.setMatrixAt(index, transform.matrix);
+    });
+    meshRef.current.instanceMatrix.needsUpdate = true;
+    meshRef.current.computeBoundingSphere();
+  }, [items]);
+
+  return <instancedMesh ref={meshRef} args={[geometry, material, items.length]} />;
+});
+
+const AirportScene = memo(function AirportScene({ skyline }) {
+  const mainRunwayMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: "#252a30", roughness: 0.92 }), []);
+  const runwayMarkings = useMemo(() => [
+    ...Array.from({ length: 9 }, (_, i) => ({ position: [0, 0.47, -226 + i * 32], scale: [1.2, 0.05, 14] })),
+    ...[-1, 1].map((side) => ({ position: [side * 28, 0.47, -98], scale: [0.8, 0.05, 304] })),
+    ...[-1, 1].flatMap((side) => Array.from({ length: 8 }, (_, i) => ({
+      position: [(i - 3.5) * 5.2, 0.48, side === -1 ? -247 : 51],
+      scale: [2, 0.05, 18],
+    }))),
+    ...Array.from({ length: 5 }, (_, i) => ({ position: [0, 0.47, -260 - i * 32], scale: [1.2, 0.05, 14] })),
+  ], []);
+  const airportLights = useMemo(() => [
+    ...Array.from({ length: 12 }, (_, i) => ({ position: [-26 + i * 5, 0.55, -258], scale: [0.5, 0.36, 0.5] })),
+    ...[-1, 1].flatMap((side) => Array.from({ length: 16 }, (_, i) => ({
+      position: [side * 31, 0.55, -245 + i * 20],
+      scale: [0.52, 0.52, 0.52],
+    }))),
+  ], []);
+  const terminalWindows = useMemo(() => [
+    ...Array.from({ length: 12 }, (_, i) => ({ position: [0, 10 + i * 2.2, -255.3], scale: [8, 1.8, 0.1] })),
+    ...Array.from({ length: 10 }, (_, i) => ({ position: [-18, 9 + i * 2.4, -270.3], scale: [12, 2, 0.1] })),
+    ...Array.from({ length: 10 }, (_, i) => ({ position: [18, 10 + i * 2.4, -270.3], scale: [12, 2, 0.1] })),
+  ], []);
 
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -18, -200]}>
-        <planeGeometry args={[620, 860]} />
-        <meshStandardMaterial color="#1a4d6d" metalness={0.6} roughness={0.4} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, -310]}>
+        <planeGeometry args={[1100, 1200]} />
+        <meshStandardMaterial color="#1e6a87" metalness={0.28} roughness={0.3} />
       </mesh>
 
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -10, -200]}>
-        <planeGeometry args={[620, 760]} />
-        <meshStandardMaterial color="#2a6fa3" metalness={0.5} roughness={0.45} />
+      <mesh position={[0, -1.1, -280]}>
+        <boxGeometry args={[620, 2, 900]} />
+        <meshStandardMaterial color="#72806b" roughness={0.92} metalness={0.02} />
       </mesh>
 
-      <mesh position={[0, -2.5, -205]}>
-        <boxGeometry args={[220, 3, 760]} />
-        <meshStandardMaterial color="#6b7c59" roughness={0.8} metalness={0.1} />
+      <mesh position={[51, 0.12, -112]}>
+        <boxGeometry args={[12, 0.22, 250]} />
+        <meshStandardMaterial color="#343a3e" roughness={0.9} />
+      </mesh>
+      <mesh position={[74, 0.08, -245]}>
+        <boxGeometry args={[112, 0.16, 86]} />
+        <meshStandardMaterial color="#3c4246" roughness={0.9} />
       </mesh>
 
       {/* Main runway - realistic asphalt */}
       <mesh position={[0, 0.25, -98]}>
         <boxGeometry args={[60, 0.4, 320]} />
-        <meshStandardMaterial color="#0a0e14" roughness={0.85} metalness={0.15} />
+        <primitive object={mainRunwayMaterial} attach="material" />
       </mesh>
 
-      {/* Runway center markings - dashed lines */}
-      {[...Array(20)].map((_, i) => (
-        <mesh key={`mark-${i}`} position={[0, 0.36, -98 + (i - 10) * 32]}>
-          <boxGeometry args={[22, 0.05, 16]} />
-          <meshStandardMaterial color="#f8fafc" emissive="#ffffff" emissiveIntensity={0.2} />
-        </mesh>
-      ))}
+      <InstancedShapes items={runwayMarkings} materialOptions={{ color: "#f5f6ef", emissive: "#ffffff", emissiveIntensity: 0.12 }} />
 
       {/* Secondary runway */}
       <mesh position={[0, 0.25, -300]}>
@@ -194,54 +390,21 @@ function AirportScene() {
       </mesh>
 
       {/* Secondary runway markings */}
-      {[...Array(14)].map((_, i) => (
-        <mesh key={`mark2-${i}`} position={[0, 0.36, -300 + (i - 7) * 30]}>
-          <boxGeometry args={[18, 0.05, 14]} />
-          <meshStandardMaterial color="#f0f4f8" emissive="#ffffff" emissiveIntensity={0.2} />
-        </mesh>
-      ))}
-
-      {/* Control Tower - modern design */}
-      <mesh position={[0, 6, -215]}>
-        <boxGeometry args={[120, 1.2, 2]} />
-        <meshStandardMaterial color="#c41e3a" metalness={0.6} roughness={0.35} />
+      {/* A vertical air traffic control tower, with an elevated glazed cab. */}
+      <mesh position={[44, 18, -210]}>
+        <boxGeometry args={[5, 34, 5]} />
+        <meshStandardMaterial color="#d5dde3" metalness={0.28} roughness={0.55} />
+      </mesh>
+      <mesh position={[44, 37, -210]}>
+        <boxGeometry args={[11, 5, 11]} />
+        <meshStandardMaterial color="#203d50" metalness={0.6} roughness={0.18} />
+      </mesh>
+      <mesh position={[44, 40, -210]}>
+        <boxGeometry args={[12, 1, 12]} />
+        <meshStandardMaterial color="#e5edf2" metalness={0.35} roughness={0.35} />
       </mesh>
 
-      {/* Tower top - white section */}
-      <mesh position={[0, 7.2, -215]}>
-        <boxGeometry args={[8, 0.6, 1.2]} />
-        <meshStandardMaterial color="#f5f7fa" metalness={0.8} roughness={0.15} />
-      </mesh>
-
-      {/* Runway approach lights */}
-      {[...Array(12)].map((_, i) => {
-        const x = -26 + i * 5;
-        return (
-          <mesh key={`light-${i}`} position={[x, 0.6, -120]}>
-            <cylinderGeometry args={[0.25, 0.25, 0.15, 8]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffff99" emissiveIntensity={0.8} />
-          </mesh>
-        );
-      })}
-
-      {/* Runway edge lights */}
-      {[...Array(16)].map((_, i) => {
-        return (
-          <mesh key={`edge-l-${i}`} position={[-32, 0.5, -120 + i * 20]}>
-            <cylinderGeometry args={[0.18, 0.18, 0.12, 8]} />
-            <meshStandardMaterial color="#22ff22" emissive="#00dd00" emissiveIntensity={0.9} />
-          </mesh>
-        );
-      })}
-
-      {[...Array(16)].map((_, i) => {
-        return (
-          <mesh key={`edge-r-${i}`} position={[32, 0.5, -120 + i * 20]}>
-            <cylinderGeometry args={[0.18, 0.18, 0.12, 8]} />
-            <meshStandardMaterial color="#22ff22" emissive="#00dd00" emissiveIntensity={0.9} />
-          </mesh>
-        );
-      })}
+      <InstancedShapes items={airportLights} shape="sphere" materialOptions={{ color: "#dcecff", emissive: "#9dcaff", emissiveIntensity: 0.85 }} />
 
       {/* Terminal buildings - modern glass & steel */}
       <mesh position={[0, 16, -255]}>
@@ -250,61 +413,116 @@ function AirportScene() {
       </mesh>
 
       {/* Terminal windows */}
-      {[...Array(12)].map((_, i) => (
-        <mesh key={`terminal-win-${i}`} position={[0, 10 + i * 2.2, -255.3]}>
-          <boxGeometry args={[8, 1.8, 0.1]} />
-          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
-        </mesh>
-      ))}
+      <InstancedShapes items={terminalWindows} materialOptions={{ color: "#1a4a7a", metalness: 0.7, roughness: 0.12, emissive: "#071d32", emissiveIntensity: 0.3 }} />
 
       <mesh position={[-18, 13, -270]}>
         <boxGeometry args={[14, 26, 1.4]} />
         <meshStandardMaterial color="#c8d3e3" metalness={0.85} roughness={0.18} />
       </mesh>
 
-      {/* Terminal 2 windows */}
-      {[...Array(10)].map((_, i) => (
-        <mesh key={`terminal2-win-${i}`} position={[-18, 9 + i * 2.4, -270.3]}>
-          <boxGeometry args={[12, 2, 0.1]} />
-          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
-        </mesh>
-      ))}
-
       <mesh position={[18, 14, -270]}>
         <boxGeometry args={[14, 28, 1.4]} />
         <meshStandardMaterial color="#c8d3e3" metalness={0.85} roughness={0.18} />
       </mesh>
 
-      {/* Terminal 3 windows */}
-      {[...Array(10)].map((_, i) => (
-        <mesh key={`terminal3-win-${i}`} position={[18, 10 + i * 2.4, -270.3]}>
-          <boxGeometry args={[12, 2, 0.1]} />
-          <meshStandardMaterial color="#1a4a7a" transparent opacity={0.7} metalness={0.9} roughness={0.05} />
-        </mesh>
-      ))}
+      <CityBuildings blocks={skyline} />
 
-      {/* Tower beacon light */}
-      <mesh position={[0, 18, -360]}>
-        <cylinderGeometry args={[1.8, 1.8, 0.8, 12]} />
-        <meshStandardMaterial color="#ffcc00" emissive="#ffaa00" emissiveIntensity={0.6} />
+      {/* Salesforce Tower-inspired crown and taper */}
+      <mesh position={[-44, 49, -324]}>
+        <cylinderGeometry args={[10, 14, 96, 12]} />
+        <meshStandardMaterial color="#aebbc4" metalness={0.42} roughness={0.43} />
+      </mesh>
+      <mesh position={[-44, 99, -324]}>
+        <coneGeometry args={[9, 8, 12]} />
+        <meshStandardMaterial color="#d8e0e5" metalness={0.35} roughness={0.42} />
+      </mesh>
+      {/* Transamerica Pyramid-inspired tapered landmark */}
+      <mesh position={[48, 35, -340]}>
+        <coneGeometry args={[15, 70, 4]} />
+        <meshStandardMaterial color="#e8e4d9" metalness={0.24} roughness={0.62} />
+      </mesh>
+      {/* Coit Tower on a hill */}
+      <mesh position={[-95, 22, -390]}>
+        <cylinderGeometry args={[4, 5.5, 28, 12]} />
+        <meshStandardMaterial color="#ece9df" roughness={0.72} />
+      </mesh>
+      <mesh position={[-95, 37, -390]}>
+        <coneGeometry args={[4.5, 5, 12]} />
+        <meshStandardMaterial color="#e7e2d4" roughness={0.7} />
       </mesh>
 
-      {/* City skyline - more realistic materials */}
-      {skyline.map((block, idx) => (
-        <mesh key={`skyline-${idx}`} position={[block.x, block.y, block.z]}>
-          <boxGeometry args={[block.width, block.height, block.depth]} />
-          <meshStandardMaterial 
-            color={idx % 3 === 0 ? "#8b9aaa" : idx % 3 === 1 ? "#a6b5c5" : "#7a8a9a"} 
-            metalness={0.4} 
-            roughness={0.65} 
-          />
+      {/* Golden Gate suspension bridge across the bay. */}
+      <mesh position={[0, 15, -520]}>
+        <boxGeometry args={[260, 2, 7]} />
+        <meshStandardMaterial color="#bd442b" roughness={0.68} metalness={0.16} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh key={`bridge-barrier-${side}`} position={[0, 16.4, -520 + side * 3.7]}>
+          <boxGeometry args={[260, 0.8, 0.45]} />
+          <meshStandardMaterial color="#d35a3c" roughness={0.62} />
         </mesh>
       ))}
+      {[-104, 104].map((x) => (
+        <group key={`bridge-tower-${x}`} position={[x, 0, -520]}>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[0, 34, side * 3]}>
+              <boxGeometry args={[4.2, 68, 3.2]} />
+              <meshStandardMaterial color="#c9472f" roughness={0.58} />
+            </mesh>
+          ))}
+          <mesh position={[0, 35, 0]}>
+            <boxGeometry args={[7, 3.2, 8]} />
+            <meshStandardMaterial color="#d65236" roughness={0.56} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={`cross-${side}`} position={[0, 49, side * 3]}>
+              <boxGeometry args={[6.5, 2, 3.5]} />
+              <meshStandardMaterial color="#d65236" roughness={0.56} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {[0, 1].map((span) => {
+        const startX = span === 0 ? -104 : 104;
+        const endX = span === 0 ? 104 : 245;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(startX, 68, -520),
+          new THREE.Vector3((startX + endX) / 2, 24, -520),
+          new THREE.Vector3(endX, 16, -520),
+        ]);
+        return (
+          <group key={`cables-${span}`}>
+            <mesh>
+              <tubeGeometry args={[curve, 48, 0.55, 6, false]} />
+              <meshStandardMaterial color="#e16b4b" roughness={0.6} />
+            </mesh>
+            {[...Array(13)].map((_, i) => {
+              const x = startX + ((endX - startX) * i) / 12;
+              const t = i / 12;
+              const y = span === 0 ? 68 - 44 * Math.sin(t * Math.PI / 2) : 68 - 52 * t;
+              return (
+                <mesh key={i} position={[x, (y + 15) / 2, -520]}>
+                  <cylinderGeometry args={[0.12, 0.12, Math.max(0.4, y - 15), 6]} />
+                  <meshStandardMaterial color="#e16b4b" roughness={0.6} />
+                </mesh>
+              );
+            })}
+          </group>
+        );
+      })}
+      <mesh position={[114, 1, -482]}>
+        <boxGeometry args={[52, 2, 42]} />
+        <meshStandardMaterial color="#6f806a" roughness={0.92} />
+      </mesh>
+      <mesh position={[-150, 1, -365]}>
+        <boxGeometry args={[74, 2, 36]} />
+        <meshStandardMaterial color="#718267" roughness={0.9} />
+      </mesh>
     </>
   );
-}
+});
 
-function PreviewPlane({ plane, airline }) {
+const PreviewPlane = memo(function PreviewPlane({ plane, airline }) {
   const groupRef = useRef();
 
   useFrame(({ clock }) => {
@@ -319,219 +537,126 @@ function PreviewPlane({ plane, airline }) {
       <RealisticPlane plane={plane} airlineColor={getAirlineColor(airline)} />
     </group>
   );
-}
+});
 
-function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
+const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset, resetToken, onStateUpdate, skyline }) {
   const planeRef = useRef();
   const keys = useRef({});
-  const cityBlocks = useMemo(() => buildCityBlocks(), []);
+  const stateRef = useRef(createFlightState());
+  const cameraMode = useRef(0);
+  const paused = useRef(false);
+  const cameraTarget = useRef(new THREE.Vector3());
+  const snapshotClock = useRef(0);
+  const accumulator = useRef(0);
+  const forwardRef = useRef(new THREE.Vector3());
+  const rightRef = useRef(new THREE.Vector3());
+  const desiredCameraRef = useRef(new THREE.Vector3());
   const { camera } = useThree();
-
-  const stateRef = useRef({
-    x: 0,
-    y: 3.2,
-    z: 28,
-    speed: 0,
-    yaw: 0,
-    pitch: 0.2,
-    roll: 0,
-    crashed: false,
-    phase: "ground",
-    score: 0,
-    landings: 0,
-    smoothLanding: false,
-    landingQuality: "none",
-    fuel: 100,
-    engineHealth: 100,
-    stalWarning: false
-  });
+  const cameraNames = ["CHASE", "COCKPIT", "SIDE", "TOP"];
 
   useEffect(() => {
     const onKeyDown = (event) => {
       const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+      if (!event.repeat && key === "c") cameraMode.current = (cameraMode.current + 1) % cameraNames.length;
+      if (!event.repeat && key === "p") paused.current = !paused.current;
+      if (!event.repeat && key === "g") stateRef.current.gearDown = !stateRef.current.gearDown;
+      if (!event.repeat && key === "f") stateRef.current.flaps = !stateRef.current.flaps;
+      if (!event.repeat && key === "r") onReset();
       keys.current[key] = true;
-      if (event.key === "ArrowUp") keys.current.arrowup = true;
-      if (event.key === "ArrowDown") keys.current.arrowdown = true;
-      if (event.key === "ArrowLeft") keys.current.arrowleft = true;
-      if (event.key === "ArrowRight") keys.current.arrowright = true;
     };
-
-    const onKeyUp = (event) => {
-      const key = event.key.toLowerCase();
-      keys.current[key] = false;
-      if (event.key === "ArrowUp") keys.current.arrowup = false;
-      if (event.key === "ArrowDown") keys.current.arrowdown = false;
-      if (event.key === "ArrowLeft") keys.current.arrowleft = false;
-      if (event.key === "ArrowRight") keys.current.arrowright = false;
-    };
-
+    const onKeyUp = (event) => { keys.current[event.key.toLowerCase()] = false; };
+    const onBlur = () => { keys.current = {}; };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
-
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     };
-  }, []);
+  }, [onReset]);
 
   useEffect(() => {
-    stateRef.current = {
-      x: 0,
-      y: 3.2,
-      prevY: 3.2,
-      z: 28,
-      speed: 0,
-      yaw: 0,
-      pitch: 0.2,
-      roll: 0,
-      crashed: false,
-      phase: "ground",
-      score: 0,
-      landings: 0,
-      smoothLanding: false,
-      landingQuality: "none",
-      fuel: 100,
-      engineHealth: 100,
-      stalWarning: false
-    };
+    stateRef.current = createFlightState();
+    keys.current = {};
+    accumulator.current = 0;
+    snapshotClock.current = 0;
   }, [plane.id, resetToken]);
 
   useFrame((_, delta) => {
-    if (!planeRef.current || stateRef.current.crashed) return;
-
-    const s = stateRef.current;
-    const input = keys.current;
-
-    // More responsive input detection
-    const throttleInput = (input.w || input.W || input.arrowup ? 1 : 0) - (input.s || input.S || input.arrowdown ? 1 : 0);
-    const yawInput = (input.d || input.D || input.arrowright ? 1 : 0) - (input.a || input.A || input.arrowleft ? 1 : 0);
-    const climbInput = (input.r || input.R ? 1 : 0) - (input.f || input.F ? 1 : 0);
-    const landingInput = input.l || input.L ? 1 : 0;
-
-    // Fuel consumption
-    s.fuel = Math.max(0, s.fuel - (s.speed * 0.008 * delta));
-    if (s.fuel <= 0) {
-      s.speed *= 0.92; // Glide descent with no fuel
-    }
-
-    if (landingInput && s.phase !== "ground") {
-      s.phase = "landing";
-    }
-
-    if (s.phase === "ground") {
-      // Ground acceleration - 0.8 seconds to max speed
-      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 0.8, 0, plane.maxSpeed);
-      s.y = 3.2;
-      s.pitch = clamp(s.pitch + climbInput * plane.climbRate * delta * 0.8, -0.6, 0.8);
-
-      if (s.speed > 105 && s.pitch > 0.12) {
-        s.phase = "takeoff";
-        s.fuel = 100;
-        s.engineHealth = 100;
+    if (!planeRef.current) return;
+    const state = stateRef.current;
+    const frameDelta = Math.min(delta, 0.25);
+    if (!paused.current && !state.crashed) {
+      accumulator.current += frameDelta;
+      while (accumulator.current >= 1 / 60) {
+        stepFlight(state, {
+          throttleUp: keys.current.w,
+          throttleDown: keys.current.s,
+          pitch: Number(keys.current.arrowup) - Number(keys.current.arrowdown),
+          roll: Number(keys.current.d) - Number(keys.current.a),
+          rudder: Number(keys.current.e) - Number(keys.current.q),
+          brakes: keys.current[" "],
+          paused: paused.current,
+        }, plane, 1 / 60);
+        accumulator.current -= 1 / 60;
       }
+    }
+
+    planeRef.current.position.set(state.x, state.y, state.z);
+    planeRef.current.rotation.set(state.pitch, state.heading, state.roll);
+    const landingGear = planeRef.current.getObjectByName("landing-gear");
+    if (landingGear) landingGear.visible = state.gearDown;
+
+    const forward = forwardRef.current.set(Math.sin(state.heading), 0, -Math.cos(state.heading));
+    const right = rightRef.current.set(Math.cos(state.heading), 0, Math.sin(state.heading));
+    const desiredCamera = desiredCameraRef.current;
+    if (cameraMode.current === 0) {
+      desiredCamera.set(state.x - forward.x * 23, state.y + 10, state.z - forward.z * 23);
+      cameraTarget.current.set(state.x + forward.x * 20, state.y + 2, state.z + forward.z * 20);
+    } else if (cameraMode.current === 1) {
+      const cockpitOffset = plane.length * 0.72 * 0.58;
+      desiredCamera.set(state.x + forward.x * cockpitOffset, state.y + 1.15, state.z + forward.z * cockpitOffset);
+      cameraTarget.current.set(state.x + forward.x * 80, state.y + 0.2, state.z + forward.z * 80);
+    } else if (cameraMode.current === 2) {
+      desiredCamera.set(state.x + right.x * 28, state.y + 4, state.z + right.z * 28);
+      cameraTarget.current.set(state.x, state.y + 2, state.z);
     } else {
-      // In-air acceleration - faster response
-      s.speed = clamp(s.speed + throttleInput * plane.acceleration * delta * 1.2, 40, plane.maxSpeed);
-      s.pitch += climbInput * plane.climbRate * delta * 1.4;
-      s.pitch = clamp(s.pitch, -1.25, 1.25);
+      desiredCamera.set(state.x, state.y + 68, state.z + 1);
+      cameraTarget.current.set(state.x, state.y, state.z);
+    }
+    const smoothing = 1 - Math.exp(-5.5 * frameDelta);
+    camera.position.lerp(desiredCamera, smoothing);
+    camera.lookAt(cameraTarget.current);
 
-      // Stall detection - too slow or too steep angle
-      const minSpeed = s.phase === "landing" ? 25 : 55;
-      s.stalWarning = s.speed < minSpeed || (s.pitch > 0.85 && s.speed < 120);
-      
-      if (s.stalWarning) {
-        s.speed *= 0.98; // Lose speed during stall
-      }
+    snapshotClock.current += frameDelta;
+    if (snapshotClock.current >= 0.1) {
+      snapshotClock.current = 0;
+      onStateUpdate({
+        ...state,
+        heading: normalizeHeading(state.heading),
+        cameraName: cameraNames[cameraMode.current],
+        paused: paused.current,
+      });
     }
 
-    s.yaw += yawInput * plane.turnRate * delta * 1.2;
-    s.roll = THREE.MathUtils.lerp(s.roll, yawInput * 1.2, 0.18);
-
-    const forwardX = Math.sin(s.yaw);
-    const forwardZ = Math.cos(s.yaw);
-
-    // Increased movement multiplier for better responsiveness
-    s.x += forwardX * s.speed * delta * 0.35;
-    s.z -= forwardZ * s.speed * delta * 0.35;
-
-    if (s.phase === "takeoff") {
-      s.y += 18 * delta;
-      if (s.y > 12) s.phase = "airborne";
-    } else if (s.phase === "airborne") {
-      const lift = Math.max(0, Math.sin(s.pitch) * (s.speed * 0.22 + 12));
-      s.y += lift * delta - 7.2 * delta;
-      if (landingInput) s.phase = "landing";
-    } else if (s.phase === "landing") {
-      s.y -= 12 * delta;
-      s.speed = clamp(s.speed - 30 * delta, 0, plane.maxSpeed);
-      s.pitch = clamp(s.pitch, -0.5, 0.3); // Flatten out for landing
-      
-      // Improved landing zone detection
-      const onMainRunway = Math.abs(s.x) < 32 && s.z > -180 && s.z < 50;
-      const onSecondaryRunway = Math.abs(s.x) < 26 && s.z > -350 && s.z < -220;
-      const landingZoneOK = onMainRunway || onSecondaryRunway;
-      
-      if (s.y <= 3.2 && landingZoneOK && s.speed < 12) {
-        s.y = 3.2;
-        s.speed = 0;
-        s.phase = "ground";
-        
-        // Score landing based on quality
-        const speedQuality = Math.max(0, 100 - Math.abs(s.speed) * 10);
-        const smoothness = Math.max(0, 100 - Math.abs(s.pitch) * 50);
-        const landingScore = (speedQuality + smoothness) / 2;
-        
-        s.score += Math.round(landingScore * 50);
-        s.landings += 1;
-        
-        if (landingScore > 85) {
-          s.landingQuality = "perfect";
-        } else if (landingScore > 70) {
-          s.landingQuality = "good";
-        } else if (landingScore > 50) {
-          s.landingQuality = "fair";
-        } else {
-          s.landingQuality = "rough";
-        }
-      }
+    const hitBuilding = skyline.some((block) =>
+      Math.abs(state.x - block.x) < block.width / 2 + 2
+      && Math.abs(state.z - block.z) < block.depth / 2 + 2
+      && Math.abs(state.y - block.y) < block.height / 2 + 2
+    );
+    const bridgeHit = Math.abs(state.z + 520) < 4
+      && Math.abs(state.x) < 132
+      && state.y > 13
+      && state.y < 70;
+    if (!state.crashed && (hitBuilding || bridgeHit || state.y < 0 || Math.abs(state.x) > 520 || state.z < -850)) {
+      state.crashed = true;
     }
-
-    if (s.phase === "ground") {
-      s.y = 3.2;
-      s.pitch = Math.max(s.pitch - 0.02, 0);
-    }
-
-    // Send state to parent for HUD display
-    if (onStateUpdate) {
-      onStateUpdate(stateRef.current);
-    }
-
-    let hitBuilding = false;
-    for (const block of cityBlocks) {
-      const dx = Math.abs(s.x - block.x);
-      const dz = Math.abs(s.z - block.z);
-      const dy = Math.abs(s.y - block.y);
-      if (dx < block.width / 2 + 4 && dz < block.depth / 2 + 4 && dy < block.height / 2 + 4) {
-        hitBuilding = true;
-        break;
-      }
-    }
-
-    if (hitBuilding || s.y <= 2 || s.z < -730) {
-      s.crashed = true;
+    if (state.crashed && !state.crashReported) {
+      state.crashReported = true;
       onCrash();
-      return;
     }
-
-    planeRef.current.position.set(s.x, s.y, s.z);
-    planeRef.current.rotation.set(s.pitch, s.yaw, s.roll);
-
-    // Update previous Y for VSI calculation
-    s.prevY = s.y;
-
-    const chase = new THREE.Vector3(s.x - Math.sin(s.yaw) * 18, s.y + 8, s.z + 24);
-    camera.position.lerp(chase, 0.08);
-    camera.lookAt(s.x, s.y + 2, s.z - 20);
   });
 
   return (
@@ -539,224 +664,46 @@ function FlightScene({ plane, airline, onCrash, resetToken, onStateUpdate }) {
       <RealisticPlane plane={plane} airlineColor={getAirlineColor(airline)} />
     </group>
   );
-}
+});
 
 function CockpitView({ flightState, plane }) {
   const speedKnots = Math.round(flightState.speed);
-  const altitudeFt = Math.round(flightState.y * 10.7639);
-  const headingDeg = (Math.round((flightState.yaw * 180) / Math.PI) + 360) % 360;
-  const pitchDeg = Math.round(flightState.pitch * 57.2958);
-  const rollDeg = Math.round(flightState.roll * 57.2958);
-  const vsi = Math.round((flightState.y - (flightState.prevY || flightState.y)) / (0.016) * 196.85); // feet per minute
+  const altitudeFt = Math.round(flightState.y * METERS_TO_FEET);
+  const headingDeg = Math.round(normalizeHeading(flightState.heading) * 180 / Math.PI) % 360;
+  const pitchDeg = Math.round(flightState.pitch * 180 / Math.PI);
+  const rollDeg = Math.round(flightState.roll * 180 / Math.PI);
+  const vsi = Math.round(flightState.verticalSpeed * METERS_TO_FEET * 60);
+  const direction = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(headingDeg / 45) % 8];
+  const minutes = Math.floor(flightState.flightTime / 60).toString().padStart(2, "0");
+  const seconds = Math.floor(flightState.flightTime % 60).toString().padStart(2, "0");
   
   return (
-    <div style={{
-      position: "fixed",
-      inset: 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      background: "linear-gradient(to bottom, #87ceeb 0%, #e3f2fd 100%)",
-      perspective: "1200px",
-      fontFamily: "Arial, sans-serif",
-      zIndex: 100
-    }}>
-      {/* Cockpit Frame */}
-      <div style={{
-        width: "95vw",
-        height: "95vh",
-        background: "linear-gradient(to bottom, #1a1a1a 0%, #2d2d2d 50%, #1a1a1a 100%)",
-        border: "12px solid #0a0a0a",
-        borderRadius: "8px",
-        padding: "20px",
-        boxShadow: "0 0 60px rgba(0,0,0,0.8), inset 0 0 30px rgba(0,0,0,0.5)",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden"
-      }}>
-        {/* Header - Airline and Aircraft Info */}
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "12px 20px",
-          borderBottom: "2px solid #444",
-          marginBottom: "10px",
-          color: "#fff"
-        }}>
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 800 }}>FLIGHT DECK</div>
-            <div style={{ fontSize: 14, opacity: 0.8 }}>{plane.name}</div>
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 14, color: "#ffcc00", fontWeight: 700 }}>AIRBORNE</div>
-          </div>
-        </div>
-
-        {/* Main instrument panel */}
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
-          gap: "20px",
-          flex: 1,
-          padding: "20px"
-        }}>
-          {/* Airspeed Indicator - Left */}
-          <div style={{
-            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
-            border: "4px solid #666",
-            borderRadius: "50%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
-            position: "relative"
-          }}>
-            <div style={{
-              fontSize: 28,
-              fontWeight: 800,
-              color: speedKnots > plane.maxSpeed * 0.95 ? "#ff4444" : "#4ade80",
-              marginBottom: "8px",
-              textShadow: "0 0 10px rgba(0,0,0,0.8)"
-            }}>
-              {speedKnots.toString().padStart(3, "0")}
-            </div>
-            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>KNOTS</div>
-            
-            {/* Speed tape visualization */}
-            <div style={{
-              width: "80%",
-              height: "3px",
-              background: "#333",
-              borderRadius: "2px",
-              margin: "10px 0",
-              overflow: "hidden",
-              position: "relative"
-            }}>
-              <div style={{
-                height: "100%",
-                background: "linear-gradient(to right, #ff4444, #ffaa00, #4ade80)",
-                width: `${Math.min(100, (speedKnots / plane.maxSpeed) * 100)}%`,
-                transition: "width 0.1s"
-              }} />
-            </div>
-            <div style={{ fontSize: 10, color: "#888", marginTop: "6px" }}>Max: {plane.maxSpeed} kt</div>
-          </div>
-
-          {/* Altitude Indicator - Center */}
-          <div style={{
-            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
-            border: "4px solid #666",
-            borderRadius: "50%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
-            position: "relative"
-          }}>
-            <div style={{
-              fontSize: 28,
-              fontWeight: 800,
-              color: flightState.phase === "ground" ? "#60a5fa" : "#4ade80",
-              marginBottom: "8px",
-              textShadow: "0 0 10px rgba(0,0,0,0.8)"
-            }}>
-              {altitudeFt.toString().padStart(5, "0")}
-            </div>
-            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>FEET</div>
-            <div style={{ fontSize: 11, color: "#888", marginTop: "10px" }}>
-              VSI: {vsi.toString().padStart(5, "0")} fpm
-            </div>
-          </div>
-
-          {/* Heading Indicator - Right */}
-          <div style={{
-            background: "radial-gradient(circle at 30% 30%, #444, #1a1a1a)",
-            border: "4px solid #666",
-            borderRadius: "50%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "inset 0 0 20px rgba(0,0,0,0.8), 0 0 20px rgba(255,255,255,0.1)",
-            position: "relative"
-          }}>
-            <div style={{
-              fontSize: 28,
-              fontWeight: 800,
-              color: "#ffd700",
-              marginBottom: "8px",
-              textShadow: "0 0 10px rgba(0,0,0,0.8)"
-            }}>
-              {headingDeg.toString().padStart(3, "0")}°
-            </div>
-            <div style={{ fontSize: 12, color: "#aaa", letterSpacing: "1px" }}>HEADING</div>
-            <div style={{ fontSize: 11, color: "#888", marginTop: "10px" }}>
-              {headingDeg < 90 ? "NE" : headingDeg < 180 ? "SE" : headingDeg < 270 ? "SW" : "NW"}
-            </div>
-          </div>
-        </div>
-
-        {/* Secondary instruments - Bottom panel */}
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(6, 1fr)",
-          gap: "12px",
-          padding: "16px 20px",
-          borderTop: "2px solid #444",
-          background: "rgba(0,0,0,0.3)"
-        }}>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>PITCH</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{pitchDeg}°</div>
-          </div>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>ROLL</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{rollDeg}°</div>
-          </div>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>FUEL</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: flightState.fuel < 20 ? "#ff6b6b" : "#4ade80" }}>
-              {Math.round(flightState.fuel)}%
-            </div>
-          </div>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>PHASE</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#ffd700", textTransform: "uppercase" }}>
-              {flightState.phase.slice(0, 7)}
-            </div>
-          </div>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>SCORE</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#4ade80" }}>{flightState.score}</div>
-          </div>
-          <div style={{ color: "#aaa" }}>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>LANDINGS</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{flightState.landings}</div>
-          </div>
-        </div>
-
-        {/* Warning panel */}
-        {(flightState.stalWarning || flightState.fuel < 20) && (
-          <div style={{
-            background: "linear-gradient(to right, rgba(255,68,68,0.2), rgba(255,170,68,0.2))",
-            border: "2px solid #ff6b6b",
-            borderRadius: "4px",
-            padding: "12px",
-            margin: "10px 20px 0",
-            color: "#ff9a9a",
-            fontSize: 14,
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "1px"
-          }}>
-            ⚠️ {flightState.stalWarning ? "STALL WARNING - " : ""}
-            {flightState.fuel < 20 ? "LOW FUEL" : ""}
-          </div>
-        )}
-      </div>
+    <div className="flight-hud">
+      <header className="hud-header">
+        <div><span className="hud-kicker">SAN FRANCISCO · FLIGHT DECK</span><strong>{plane.name}</strong></div>
+        <div className="hud-phase">{flightState.paused ? "PAUSED" : flightState.phase.toUpperCase()}</div>
+      </header>
+      <section className="hud-primary">
+        <div><span>AIRSPEED</span><strong>{speedKnots}</strong><small>KT</small></div>
+        <div><span>ALTITUDE</span><strong>{altitudeFt.toLocaleString()}</strong><small>FT</small></div>
+        <div><span>HEADING</span><strong>{headingDeg.toString().padStart(3, "0")}°</strong><small>{direction}</small></div>
+      </section>
+      <section className="hud-secondary">
+        <span>V/S <b>{vsi > 0 ? "+" : ""}{vsi.toLocaleString()} FPM</b></span>
+        <span>THR <b>{Math.round(flightState.throttle * 100)}%</b></span>
+        <span>FUEL <b>{Math.round(flightState.fuel)}%</b></span>
+        <span>GEAR <b>{flightState.gearDown ? "DOWN" : "UP"}</b></span>
+        <span>FLAPS <b>{flightState.flaps ? "DEPLOYED" : "UP"}</b></span>
+        <span>TIME <b>{minutes}:{seconds}</b></span>
+      </section>
+      <footer className="hud-footer">
+        <span>{flightState.cameraName} CAMERA</span>
+        <span>LANDINGS {flightState.landings} · SCORE {flightState.score}</span>
+      </footer>
+      {(flightState.stallWarning || flightState.fuel < 20) && (
+        <div className="hud-warning">{flightState.stallWarning ? "STALL WARNING" : ""}{flightState.stallWarning && flightState.fuel < 20 ? " · " : ""}{flightState.fuel < 20 ? "LOW FUEL" : ""}</div>
+      )}
+      {flightState.landingQuality !== "none" && <div className="landing-feedback">{flightState.landingQuality.toUpperCase()} LANDING</div>}
     </div>
   );
 }
@@ -796,11 +743,14 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
         <div style={{ position: "absolute", bottom: 20, right: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 12, pointerEvents: "auto", zIndex: 101 }}>
           <div style={{ background: "rgba(8,12,20,0.85)", border: "2px solid rgba(255,255,255,0.2)", borderRadius: 12, padding: "14px 16px", color: "#dfeafe", fontSize: 11, lineHeight: 1.8, fontFamily: "monospace", width: 200 }}>
             <div style={{ fontWeight: 700, color: "#4ade80", marginBottom: 8 }}>FLIGHT CONTROLS:</div>
-            <div>W/↑ Throttle</div>
-            <div>S/↓ Reduce</div>
-            <div>R Climb • F Descend</div>
-            <div>A/← • D/→ Turn</div>
-            <div style={{ fontWeight: 700, color: "#ffd700", marginTop: 6 }}>L LAND</div>
+            <div>W / S · Throttle</div>
+            <div>↑ / ↓ · Pitch</div>
+            <div>A / D · Bank turn</div>
+            <div>Q / E · Rudder</div>
+            <div>G · Gear · F · Flaps</div>
+            <div>SPACE · Brakes</div>
+            <div>C · Camera · P · Pause</div>
+            <div>R · Reset aircraft</div>
           </div>
           <button 
             onClick={() => { setStarted(false); }} 
@@ -813,7 +763,6 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
               background: "rgba(255,255,255,0.15)", 
               color: "#fff", 
               cursor: "pointer", 
-              border: "1px solid rgba(255,255,255,0.3)",
               pointerEvents: "auto"
             }}
           >
@@ -824,11 +773,11 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
 
       {crashed && flightState && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(8,12,18,0.75)", pointerEvents: "auto", zIndex: 102 }}>
-          <div style={{ width: 500, background: "rgba(14,22,32,0.95)", border: "2px solid rgba(255,100,100,0.3)", borderRadius: 24, padding: 32, color: "#fff", textAlign: "center", boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+          <div style={{ width: "min(500px, calc(100vw - 32px))", background: "rgba(14,22,32,0.95)", border: "2px solid rgba(255,100,100,0.3)", borderRadius: 24, padding: 32, color: "#fff", textAlign: "center", boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
             <div style={{ fontSize: 13, letterSpacing: "0.2em", textTransform: "uppercase", color: "#ff9a9a", marginBottom: 12, fontWeight: 700 }}>⚠️ FLIGHT TERMINATED</div>
             <h2 style={{ margin: 0, fontSize: 42, marginBottom: 16, color: "#ff6b6b" }}>CRASH DETECTED</h2>
             <p style={{ margin: "0 0 24px", color: "#d9e6f8", lineHeight: 1.7, fontSize: 14 }}>
-              Aircraft struck terrain or structure. Flight ended at {Math.round(flightState.y * 10.7639)} ft altitude.
+              Aircraft contacted terrain or a visible structure. Flight ended at {Math.round(flightState.y * METERS_TO_FEET).toLocaleString()} ft.
             </p>
             
             <div style={{ background: "rgba(0,0,0,0.3)", borderRadius: 12, padding: 18, marginBottom: 20, border: "1px solid rgba(255,255,255,0.1)" }}>
@@ -843,7 +792,7 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
                 </div>
                 <div>
                   <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginBottom: 6 }}>Flight Time</div>
-                  <div style={{ fontSize: 32, fontWeight: 800, color: "#ffd700" }}>-</div>
+                  <div style={{ fontSize: 32, fontWeight: 800, color: "#ffd700" }}>{Math.floor(flightState.flightTime / 60)}:{Math.floor(flightState.flightTime % 60).toString().padStart(2, "0")}</div>
                 </div>
               </div>
             </div>
@@ -897,8 +846,14 @@ export default function App() {
   const [selectedAirline, setSelectedAirline] = useState(airlines[0]);
   const [resetToken, setResetToken] = useState(0);
   const [flightState, setFlightState] = useState(null);
+  const [aircraftSearch, setAircraftSearch] = useState("");
+  const [airlineSearch, setAirlineSearch] = useState("");
+  const skyline = useMemo(() => buildCityBlocks(), []);
 
   const selectedPlane = planeCatalog.find((plane) => plane.id === selectedPlaneId) || planeCatalog[0];
+  const visibleAircraft = planeCatalog.filter((plane) => plane.name.toLowerCase().includes(aircraftSearch.toLowerCase()));
+  const visibleAirlines = airlines.filter((airline) => airline.toLowerCase().includes(airlineSearch.toLowerCase()));
+  const handleCrash = useCallback(() => setCrashed(true), []);
 
   const startFlight = () => {
     setCrashed(false);
@@ -906,30 +861,32 @@ export default function App() {
     setResetToken((token) => token + 1);
   };
 
-  const restartFlight = () => {
+  const restartFlight = useCallback(() => {
     setCrashed(false);
     setStarted(true);
     setResetToken((token) => token + 1);
-  };
+  }, []);
 
   return (
     <div style={{ width: "100vw", height: "100vh", background: "#09121f", overflow: "hidden", fontFamily: "Inter, Arial, sans-serif" }}>
-      <Canvas camera={{ position: [0, 8, 26], fov: 58 }}>
+      <Canvas dpr={0.7} camera={{ position: [0, 8, 26], fov: 58 }}>
         <color attach="background" args={["#87ceeb"]} />
         <fog attach="fog" args={["#b0d8f5", 50, 280]} />
-        <Sky sunPosition={[100, 45, 80]} inclination={0.5} azimuth={0.35} distance={450000} turbidity={6} rayleigh={2} mieCoefficient={0.004} mieDirectionalG={0.78} />
+        <SkyDome />
         <ambientLight intensity={1.3} />
-        <directionalLight position={[30, 40, 20]} intensity={2.2} color="#fff8e1" shadow={{ mapSize: [2048, 2048] }} />
+        <directionalLight position={[30, 40, 20]} intensity={2.2} color="#fff8e1" />
         <directionalLight position={[-20, 25, -30]} intensity={0.5} color="#e3d5f5" />
-        <AirportScene />
+        <AirportScene skyline={skyline} />
         {started ? (
           <FlightScene 
             key={resetToken} 
             plane={selectedPlane} 
             airline={selectedAirline} 
-            onCrash={() => setCrashed(true)} 
+            onCrash={handleCrash}
+            onReset={restartFlight}
             resetToken={resetToken}
             onStateUpdate={setFlightState}
+            skyline={skyline}
           />
         ) : (
           <PreviewPlane plane={selectedPlane} airline={selectedAirline} />
@@ -957,11 +914,12 @@ export default function App() {
               <button onClick={startFlight} style={{ border: "none", borderRadius: 999, background: "linear-gradient(135deg, #4f8cff 0%, #7a5cff 100%)", color: "#fff", padding: "14px 28px", fontSize: 17, fontWeight: 800, cursor: "pointer", boxShadow: "0 18px 30px rgba(86, 118, 255, 0.38)" }}>Start flight</button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1.2fr", gap: 24 }}>
+            <div className="selection-grid">
               <div style={{ background: "rgba(13,18,29,0.9)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 22, padding: 18 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", color: "#a7d6ff", marginBottom: 14, textTransform: "uppercase" }}>Aircraft</div>
+                <input aria-label="Search aircraft" placeholder="Search aircraft" value={aircraftSearch} onChange={(event) => setAircraftSearch(event.target.value)} className="selector-search" />
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-                  {planeCatalog.map((plane) => {
+                  {visibleAircraft.map((plane) => {
                     const isSelected = plane.id === selectedPlaneId;
                     return (
                       <button key={plane.id} onClick={() => setSelectedPlaneId(plane.id)} style={{ textAlign: "left", background: isSelected ? "rgba(79,140,255,0.18)" : "rgba(255,255,255,0.04)", border: isSelected ? "1px solid rgba(120,183,255,0.8)" : "1px solid rgba(255,255,255,0.08)", borderRadius: 16, padding: 12, color: "#fff", cursor: "pointer" }}>
@@ -976,8 +934,9 @@ export default function App() {
 
               <div style={{ background: "rgba(13,18,29,0.9)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 22, padding: 18 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", color: "#a7d6ff", marginBottom: 14, textTransform: "uppercase" }}>Airline</div>
+                <input aria-label="Search airlines" placeholder="Search airlines" value={airlineSearch} onChange={(event) => setAirlineSearch(event.target.value)} className="selector-search" />
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {airlines.map((airline) => {
+                  {visibleAirlines.map((airline) => {
                     const isSelected = airline === selectedAirline;
                     return (
                       <button key={airline} onClick={() => setSelectedAirline(airline)} style={{ borderRadius: 999, padding: "9px 12px", border: isSelected ? "1px solid rgba(255,255,255,0.35)" : "1px solid rgba(255,255,255,0.08)", background: isSelected ? getAirlineColor(airline) : "rgba(255,255,255,0.04)", color: isSelected ? "#06111d" : "#fff", fontWeight: 700, cursor: "pointer" }}>

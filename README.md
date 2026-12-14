@@ -1,84 +1,91 @@
-# ✈️ Airplane Simulator
+# San Francisco Air Ops
 
-A simple 3D airplane simulator built with **React**, **Vite**, **Three.js**, and **React Three Fiber**.
-
-This project is a miniature flight simulator where you can fly over a stylized San Francisco-inspired environment featuring an ocean, skyline, and a simplified Golden Gate Bridge. It also includes basic aircraft and airline selection.
+A browser-based 3D arcade flight simulator built with React, Three.js, React Three Fiber, and Vite. Choose an aircraft and airline, take off from a stylized SFO, and fly over a deterministic procedural Bay Area scene.
 
 ## Features
 
-* 🌎 3D environment
-* ✈️ Flying airplane animation
-* 🌉 Golden Gate Bridge replica
-* 🏙️ San Francisco-style skyline
-* 🌊 Ocean
-* 🛫 Aircraft selection
-* 🎨 Airline selection
-* ⚡ Built with React + Vite
-* 🎮 Powered by Three.js and React Three Fiber
+- 12 selectable aircraft with aircraft-specific dimensions, engine counts, maximum speeds, acceleration, and takeoff/stall speeds. Light aircraft and the F-16 use different procedural silhouettes; the A380 and MD-11 have distinct engine layouts.
+- 43 airline selections that apply airline color schemes to the tail, fuselage accents, wings, and engine nacelles. Airline names are searchable.
+- A fixed-step arcade flight model with throttle, drag, lift, gravity, stall warnings, banked turns, rudder, brakes, flaps, retractable landing gear, fuel, and flight time.
+- Scoring for safe landings based on touchdown speed, descent rate, attitude, runway alignment, and lateral offset.
+- Chase, cockpit, side, and top-down cameras with smoothed transitions.
+- A generated San Francisco-inspired environment with downtown towers, Coit Tower, a suspension bridge, island landmarks, water, runway markings, taxiway/apron details, terminal buildings, and a vertical control tower.
+- Collision objects share the same deterministic city data as the rendered buildings.
+- Responsive flight HUD, aircraft/airline search, crash recovery, restart, and keyboard controls.
 
-## Technologies
+The scenery and aircraft are procedural; the skyline and landmarks are stylized rather than geographic replicas. This is an arcade simulator, not a certified or aerodynamically accurate flight model.
 
-* React
-* Vite
-* Three.js
-* React Three Fiber
-* React Drei
+## Requirements
 
-## Installation
+- Node.js 18 or newer
+- npm
+- A modern browser with WebGL enabled
 
-Clone the repository:
+## Install and run
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/Airplane-Simulator.git
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Start the development server:
-
-```bash
+npm ci
 npm run dev
 ```
 
-Open your browser and visit the local address shown in the terminal (typically `http://localhost:5173`).
+Open the local URL printed by Vite (normally `http://localhost:5173`).
 
-## Project Structure
+## Build and tests
 
-```text
-src/
- ├── App.jsx
+```bash
+npm test
+npm run build
+npm run preview
 ```
 
-This version keeps the project in a single file for simplicity.
+The test suite covers unit conversions, heading normalization, takeoff, touchdown scoring, landing-gear safety, and pause behavior.
 
-## Planned Features
+## Controls
 
-* Better flight physics
-* Keyboard flight controls
-* Mouse camera controls
-* Cockpit view
-* Chase camera
-* Multiple aircraft models
-* Airline liveries
-* Realistic Golden Gate Bridge
-* Improved San Francisco skyline
-* San Francisco International Airport (SFO)
-* Clouds and weather
-* Day/night cycle
-* Engine sounds
-* Landing system
-* AI aircraft
-* Boats and bridge traffic
-* Save settings
+| Key | Action |
+| --- | --- |
+| W / S | Increase / decrease throttle |
+| Up / Down | Pitch up / down |
+| A / D | Bank left / right |
+| Q / E | Rudder left / right |
+| G | Toggle landing gear |
+| F | Toggle flaps |
+| Space | Brakes |
+| C | Cycle chase, cockpit, side, and top cameras |
+| P | Pause / resume |
+| R | Reset the current flight |
 
-## License
+Takeoff requires throttle, enough runway speed, and a positive pitch input. Land by aligning with the runway, lowering the gear, managing approach speed and descent, and touching down gently. L does not force a landing.
 
-This project is open source and available for learning, experimentation, and personal use.
+## Aircraft
 
----
+Airbus A320-200, Boeing 737-800, Airbus A350-900, Boeing 787 Dreamliner, Airbus A380-800, Airbus A220-300, Bombardier CRJ700, Cessna 172 Skyhawk, P-51 Mustang, F-16 Fighting Falcon, MD-11, and Embraer E190.
 
-Made with ❤️ using React and Three.js.
+## Airlines
+
+The selector retains all 43 airline choices in `src/App.jsx`. Brand-inspired color treatments are original and text-based; the project does not use external logo assets.
+
+## Technology
+
+- React 18
+- Three.js 0.156
+- React Three Fiber 8
+- Vite 5
+- Node's built-in test runner
+
+## GitHub Pages deployment
+
+Vite uses a relative asset base (`./`) so the build works from a repository subpath. The Actions workflow runs `npm ci`, the physics tests, and `npm run build`, then deploys `dist` to GitHub Pages.
+
+To deploy:
+
+1. Push to the repository's `main` branch or run the **Deploy to GitHub Pages** workflow manually.
+2. In repository settings, enable **Pages** with **GitHub Actions** as the source.
+3. Open the Pages URL reported by the deployment workflow.
+
+## Known limitations
+
+- The Bay Area layout is a compact stylized scene, not a navigationally accurate map.
+- Only the four listed camera modes are available. Weather, day/night, sound, AI traffic, mobile touch controls, scenic-tour missions, and saved settings are not implemented.
+- Aircraft handling is intentionally arcade-oriented; stall and lift are simplified and are not suitable for real-world training.
+- WebGL support is required.
