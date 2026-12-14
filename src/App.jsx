@@ -528,8 +528,9 @@ const PreviewPlane = memo(function PreviewPlane({ plane, airline }) {
   useFrame(({ clock }) => {
     if (!groupRef.current) return;
     const t = clock.getElapsedTime();
-    groupRef.current.position.set(0, 17 + Math.sin(t * 2.2) * 1.6, 16);
-    groupRef.current.rotation.set(0.18, t * 0.9, -0.25);
+    groupRef.current.position.set(-8, 8 + Math.sin(t * 1.8) * 0.6, 4);
+    groupRef.current.rotation.set(0.08, t * 0.45, -0.08);
+    groupRef.current.scale.setScalar(2.2);
   });
 
   return (
@@ -613,8 +614,8 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
     const right = rightRef.current.set(Math.cos(state.heading), 0, Math.sin(state.heading));
     const desiredCamera = desiredCameraRef.current;
     if (cameraMode.current === 0) {
-      desiredCamera.set(state.x - forward.x * 23, state.y + 10, state.z - forward.z * 23);
-      cameraTarget.current.set(state.x + forward.x * 20, state.y + 2, state.z + forward.z * 20);
+      desiredCamera.set(state.x + right.x * 14 - forward.x * 4, state.y + 5.5, state.z + right.z * 14 - forward.z * 4);
+      cameraTarget.current.set(state.x, state.y + 1.2, state.z);
     } else if (cameraMode.current === 1) {
       const cockpitOffset = plane.length * 0.72 * 0.58;
       desiredCamera.set(state.x + forward.x * cockpitOffset, state.y + 1.15, state.z + forward.z * cockpitOffset);
@@ -660,8 +661,20 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
   });
 
   return (
-    <group ref={planeRef} position={[0, 3.2, 28]}>
+    <group ref={planeRef} position={[0, 3.2, 28]} scale={2}>
       <RealisticPlane plane={plane} airlineColor={getAirlineColor(airline)} />
+      <mesh position={[0, 0.8, -2]}>
+        <boxGeometry args={[1.8, 1.3, 8]} />
+        <meshStandardMaterial color={getAirlineColor(airline)} roughness={0.28} metalness={0.45} />
+      </mesh>
+      <mesh position={[0, 0.7, -1]}>
+        <boxGeometry args={[plane.wingspan * 0.62, 0.24, 3]} />
+        <meshStandardMaterial color={plane.color} roughness={0.38} metalness={0.3} />
+      </mesh>
+      <mesh position={[0, 2, 3]}>
+        <boxGeometry args={[0.28, 2, 2]} />
+        <meshStandardMaterial color={getAirlineColor(airline)} roughness={0.38} />
+      </mesh>
     </group>
   );
 });
@@ -768,6 +781,14 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
           >
             ← MENU
           </button>
+        </div>
+      )}
+
+      {started && !crashed && (
+        <div className="aircraft-position-marker" aria-label={`${plane.name} in flight`}>
+          <svg viewBox="0 0 180 120" aria-hidden="true">
+            <path d="M86 112 L94 112 L98 43 L128 67 L128 76 L99 68 L101 96 L112 104 L112 109 L94 103 L86 103 L68 109 L68 104 L79 96 L81 68 L52 76 L52 67 L82 43 Z" />
+          </svg>
         </div>
       )}
 
@@ -904,8 +925,8 @@ export default function App() {
       />
 
       {!started ? (
-        <div style={{ position: "absolute", inset: 0, zIndex: 30, display: "flex", justifyContent: "center", alignItems: "center", background: "linear-gradient(180deg, rgba(7,14,22,0.82) 0%, rgba(8,15,24,0.62) 100%)", padding: 24 }}>
-          <div style={{ width: "min(1260px, 100%)", maxHeight: "92vh", overflowY: "auto", background: "rgba(15,23,42,0.85)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 28, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.52)" }}>
+        <div className="selection-overlay" style={{ position: "absolute", inset: 0, zIndex: 30, display: "flex", justifyContent: "flex-end", alignItems: "center", background: "linear-gradient(90deg, rgba(7,14,22,0.08) 0%, rgba(7,14,22,0.18) 28%, rgba(8,15,24,0.72) 44%, rgba(8,15,24,0.92) 100%)", padding: 24 }}>
+          <div className="selection-card" style={{ width: "min(920px, 64vw)", maxHeight: "92vh", overflowY: "auto", background: "rgba(15,23,42,0.88)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 28, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.52)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 18, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontSize: 12, letterSpacing: "0.2em", textTransform: "uppercase", color: "#9cd3ff", marginBottom: 8 }}>Flight selection</div>

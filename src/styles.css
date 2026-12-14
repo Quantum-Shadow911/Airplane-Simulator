@@ -147,6 +147,27 @@ input:focus-visible {
   background: rgba(13, 104, 78, 0.9);
 }
 
+.aircraft-position-marker {
+  position: absolute;
+  left: 50%;
+  bottom: 62px;
+  width: 116px;
+  height: 78px;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.55));
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.aircraft-position-marker svg {
+  width: 100%;
+  height: 100%;
+  fill: #eaf2f7;
+  stroke: #1c2a35;
+  stroke-width: 2;
+  paint-order: stroke fill;
+}
+
 .selector-search {
   width: 100%;
   margin: 0 0 12px;
@@ -168,6 +189,15 @@ input:focus-visible {
 }
 
 @media (max-width: 760px) {
+  .selection-overlay {
+    justify-content: center !important;
+    background: rgba(7, 14, 22, 0.82) !important;
+  }
+
+  .selection-card {
+    width: 100% !important;
+  }
+
   .selection-grid {
     grid-template-columns: 1fr !important;
     gap: 12px;
