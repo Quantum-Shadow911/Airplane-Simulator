@@ -57,7 +57,9 @@ export function stepFlight(state, controls, plane, delta) {
   if (state.crashed || controls.paused) return;
 
   const dt = clamp(delta, 0, 0.05);
-  const throttleRate = controls.throttleUp ? 0.55 : controls.throttleDown ? -0.55 : 0;
+  const throttleRate = Number.isFinite(controls.throttleTarget)
+    ? clamp(controls.throttleTarget - state.throttle, -0.8 * dt, 0.8 * dt) / Math.max(dt, 0.001)
+    : controls.throttleUp ? 0.55 : controls.throttleDown ? -0.55 : 0;
   state.throttle = clamp(state.throttle + throttleRate * dt, 0, 1);
   state.flightTime += dt;
   state.fuel = Math.max(0, state.fuel - state.throttle * (plane.engines >= 4 ? 0.13 : 0.07) * dt);

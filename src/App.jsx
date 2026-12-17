@@ -606,6 +606,7 @@ const PreviewPlane = memo(function PreviewPlane({ plane, airline }) {
 const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset, resetToken, onStateUpdate, skyline, mode, weather }) {
   const planeRef = useRef();
   const keys = useRef({});
+  const throttleTarget = useRef(null);
   const stateRef = useRef(createFlightState());
   const cameraMode = useRef(0);
   const paused = useRef(false);
@@ -623,6 +624,7 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
     const onKeyDown = (event) => {
       const key = event.key.toLowerCase();
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+      if (key === "w" || key === "s") throttleTarget.current = null;
       if (!event.repeat && key === "c") cameraMode.current = (cameraMode.current + 1) % cameraNames.length;
       if (!event.repeat && key === "p") paused.current = !paused.current;
       if (!event.repeat && key === "g") stateRef.current.gearDown = !stateRef.current.gearDown;
@@ -631,19 +633,25 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
       keys.current[key] = true;
     };
     const onKeyUp = (event) => { keys.current[event.key.toLowerCase()] = false; };
+    const onThrottleInput = (event) => {
+      throttleTarget.current = Math.max(0, Math.min(1, Number(event.detail)));
+    };
     const onBlur = () => { keys.current = {}; };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("sim-throttle", onThrottleInput);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("sim-throttle", onThrottleInput);
     };
   }, [onReset]);
 
   useEffect(() => {
     stateRef.current = createFlightState();
+    throttleTarget.current = null;
     keys.current = {};
     accumulator.current = 0;
     snapshotClock.current = 0;
@@ -660,6 +668,7 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
         stepFlight(state, {
           throttleUp: keys.current.w,
           throttleDown: keys.current.s,
+          throttleTarget: throttleTarget.current,
           pitch: Number(keys.current.arrowup) - Number(keys.current.arrowdown),
           roll: Number(keys.current.d) - Number(keys.current.a),
           rudder: Number(keys.current.e) - Number(keys.current.q) + (weather === "rain" ? 0.035 : weather === "cloudy" ? 0.018 : 0),
@@ -775,6 +784,12 @@ function CockpitView({ flightState, plane }) {
         <span>FLAPS <b>{flightState.flaps ? "DEPLOYED" : "UP"}</b></span>
         <span>TIME <b>{minutes}:{seconds}</b></span>
       </section>
+      <label className="throttle-control">
+        <span>ENGINE THROTTLE <b>{Math.round(flightState.throttle * 100)}%</b></span>
+        <input aria-label="Engine throttle" type="range" min="0" max="100" step="1"
+          value={Math.round(flightState.throttle * 100)}
+          onChange={(event) => window.dispatchEvent(new CustomEvent("sim-throttle", { detail: Number(event.target.value) / 100 }))} />
+      </label>
       <footer className="hud-footer">
         <span>{flightState.cameraName} CAMERA</span>
         <span>LANDINGS {flightState.landings} · SCORE {flightState.score}</span>
@@ -852,8 +867,8 @@ function AppHUD({ plane, airline, started, setStarted, crashed, onRestart, fligh
         <div style={{ position: "absolute", bottom: 20, right: 20, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 12, pointerEvents: "auto", zIndex: 101 }}>
           <div style={{ background: "rgba(8,12,20,0.85)", border: "2px solid rgba(255,255,255,0.2)", borderRadius: 12, padding: "14px 16px", color: "#dfeafe", fontSize: 11, lineHeight: 1.8, fontFamily: "monospace", width: 200 }}>
             <div style={{ fontWeight: 700, color: "#4ade80", marginBottom: 8 }}>FLIGHT CONTROLS:</div>
-            <div>W / S · Throttle</div>
-            <div>↑ / ↓ · Pitch</div>
+            <div>Throttle slider or W / S</div>
+            <div>↑ / ↓ · Pitch (after speed builds)</div>
             <div>A / D · Bank turn</div>
             <div>Q / E · Rudder</div>
             <div>G · Gear · F · Flaps</div>

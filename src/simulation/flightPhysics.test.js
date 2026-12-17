@@ -43,6 +43,14 @@ test("throttle moves the aircraft along the runway before takeoff", () => {
   assert.ok(state.z < startZ);
 });
 
+test("throttle target slider smoothly changes engine power", () => {
+  const state = createFlightState();
+  stepFlight(state, { throttleTarget: 0.8 }, cessna, 0.05);
+  assert.ok(state.throttle > 0 && state.throttle < 0.8);
+  for (let frame = 0; frame < 20; frame += 1) stepFlight(state, { throttleTarget: 0.8 }, cessna, 0.05);
+  assert.ok(Math.abs(state.throttle - 0.8) < 0.01);
+});
+
 test("takeoff requires airspeed and positive pitch; pitch controls lift", () => {
   const state = createFlightState();
   for (let frame = 0; frame < 60 * 20; frame += 1) {
