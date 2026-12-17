@@ -738,18 +738,6 @@ const FlightScene = memo(function FlightScene({ plane, airline, onCrash, onReset
   return (
     <group ref={planeRef} position={[0, 3.2, 28]} scale={2}>
       <RealisticPlane plane={plane} airlineColor={getAirlineColor(airline)} />
-      <mesh position={[0, 0.8, -2]}>
-        <boxGeometry args={[1.8, 1.3, 8]} />
-        <meshStandardMaterial color={getAirlineColor(airline)} roughness={0.28} metalness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.7, -1]}>
-        <boxGeometry args={[plane.wingspan * 0.62, 0.24, 3]} />
-        <meshStandardMaterial color={plane.color} roughness={0.38} metalness={0.3} />
-      </mesh>
-      <mesh position={[0, 2, 3]}>
-        <boxGeometry args={[0.28, 2, 2]} />
-        <meshStandardMaterial color={getAirlineColor(airline)} roughness={0.38} />
-      </mesh>
     </group>
   );
 });
