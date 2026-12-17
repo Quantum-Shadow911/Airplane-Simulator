@@ -32,6 +32,17 @@ test("flight state advances with consistent knot-to-meter movement", () => {
   assert.ok(Math.abs((28 - state.z) - 100 * KNOTS_TO_METERS_PER_SECOND * 0.05) < 0.1);
 });
 
+test("throttle moves the aircraft along the runway before takeoff", () => {
+  const state = createFlightState();
+  const startZ = state.z;
+  for (let frame = 0; frame < 60 * 5; frame += 1) {
+    stepFlight(state, { throttleUp: true, pitch: 0, roll: 0, rudder: 0 }, cessna, 1 / 60);
+  }
+  assert.equal(state.phase, "ground");
+  assert.ok(state.speed > 0);
+  assert.ok(state.z < startZ);
+});
+
 test("takeoff requires airspeed and positive pitch; pitch controls lift", () => {
   const state = createFlightState();
   for (let frame = 0; frame < 60 * 20; frame += 1) {

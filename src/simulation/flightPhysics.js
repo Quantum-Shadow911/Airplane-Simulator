@@ -78,6 +78,13 @@ export function stepFlight(state, controls, plane, delta) {
     const drag = 0.12 + speedMps * 0.004;
     const acceleration = (state.fuel > 0 ? state.throttle * accelerationMps2 : 0) - drag - braking;
     state.speed = clamp(state.speed + acceleration * dt / KNOTS_TO_METERS_PER_SECOND, 0, plane.maxSpeed);
+    // Ground speed must move the aircraft too. Previously the throttle and
+    // airspeed instruments changed while the plane stayed fixed on the runway.
+    const groundSpeedMps = state.speed * KNOTS_TO_METERS_PER_SECOND;
+    const steeringAuthority = clamp(groundSpeedMps / 12, 0, 1);
+    state.heading = normalizeHeading(state.heading + controls.rudder * 0.22 * steeringAuthority * dt);
+    state.x += Math.sin(state.heading) * groundSpeedMps * dt;
+    state.z -= Math.cos(state.heading) * groundSpeedMps * dt;
     state.y = 3.2;
     state.verticalSpeed = 0;
 
